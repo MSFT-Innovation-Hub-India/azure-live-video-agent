@@ -47,15 +47,15 @@ sequenceDiagram
     participant API as Trusted backend
     participant Live as Azure GPT-Live
     participant Tool as Scenario tool
-    User->>Browser: Select scenario; start; grant microphone permission
-    Browser->>Browser: Create peer, audio, send-only video transceiver and data channel; gather ICE
+    User->>Browser: Select scenario, start and grant microphone permission
+    Browser->>Browser: Create peer, audio, send-only video transceiver and data channel, then gather ICE
     Browser->>API: HTTPS offer + selected scenario
     API->>API: Authenticate, authorize, validate scenario/config
     API->>Live: Entra-authenticated session creation + SDP offer
     Live-->>API: Session ID + SDP answer
     API-->>Browser: Answer + application correlation ID
-    Browser->>Live: Apply answer; establish WebRTC
-    Live-->>Browser: session.started; transcript deltas and audio track
+    Browser->>Live: Apply answer and establish WebRTC
+    Live-->>Browser: session.started, transcript deltas and audio track
     User->>Browser: Opt in to camera sharing
     Browser->>Live: Attach video track on negotiated sender
     Live-->>API: Delegation/tool event via optional sideband
@@ -64,7 +64,7 @@ sequenceDiagram
     API-->>Live: Send correlated result / update
     Live-->>Browser: Audio and incremental spoken captions
     User->>Browser: End or switch
-    Browser->>Live: Close session; wait bounded time for session.closed
+    Browser->>Live: Close session and wait bounded time for session.closed
     Browser->>Browser: Stop tracks, close peer, clear state
 ```
 

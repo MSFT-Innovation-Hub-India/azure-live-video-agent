@@ -29,6 +29,7 @@ Perform the design's Azure contract spike, confirm browser/codec/network support
 | 2026-12-22 | Default live tests injected a Responses question, which did not prove microphone speech recognition/delegation. | Added optional synthetic WAV microphone input and exercised it: the spoken Bengaluru question triggered the actual server tool and Live output captions contained the temperature. No real microphone recording was used. |
 | 2026-12-22 | Video packet transmission alone does not prove model visual interpretation. | Streamed a synthetic canvas word not present in the prompt, asked the model to read it, and verified the spoken-response captions identified it. Live audio send/receive, H.264 video send, tool execution, temperature response and graceful final usage all passed in the same Azure test. |
 | 2026-12-22 | Injecting a standalone Responses user item in a test could complete its tool without reliably causing the Live frontend to speak. | The repeatable live test now prompts the Live frontend to delegate instead of bypassing it, and waits for spoken temperature captions. Both that mode and the synthetic spoken-microphone mode passed. |
+| 2026-12-22 | GitHub could not render the architecture sequence diagram because semicolons in message labels were parsed as Mermaid statement separators. | Replace semicolons in sequence-message text with words or commas, and render all diagrams locally with Mermaid before updating them. |
 
 ### Implemented scope and remaining gates
 
