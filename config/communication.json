@@ -1,0 +1,12 @@
+{
+  "endpoint": "https://ai-foundry-common-ihub.openai.azure.com",
+  "liveDeployment": "gpt-live-1.2",
+  "responsesDeployment": "gpt-6-luna",
+  "voice": "marin",
+  "sessionTimeoutSeconds": 900,
+  "leaseTimeoutSeconds": 60,
+  "connectTimeoutMs": 30000,
+  "closeTimeoutMs": 10000,
+  "maxSessions": 4,
+  "port": 3000
+}

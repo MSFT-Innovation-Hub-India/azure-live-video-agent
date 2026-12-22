@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111c29" />
+    <title>Live Studio | Video agent</title>
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Live Studio home"
+          ><span class="brand-mark">L<span></span></span
+          ><span>Live Studio<small>AUDIO + VIDEO AGENT</small></span></a
+        >
+        <span class="transport-pill"><span></span> WebRTC / full duplex</span>
+      </header>
+      <main>
+        <section class="intro">
+          <div>
+            <p class="eyebrow">ONE CONVERSATION. MORE CONTEXT.</p>
+            <h1>Show it. Say it.<br /><span>Talk it through.</span></h1>
+            <p class="lede">
+              A live conversation that can listen, speak, and see what you
+              share. Start with your voice; bring the camera in when you need
+              it.
+            </p>
+          </div>
+          <aside class="scenario-card">
+            <label for="scenario">YOUR SCENARIO</label
+            ><select id="scenario" disabled>
+              <option>Loading...</option>
+            </select>
+            <p id="scenario-description">Connecting to the local app...</p>
+            <div class="model-tag" id="model">Azure OpenAI / GPT-Live</div>
+          </aside>
+        </section>
+        <div class="workspace">
+          <section class="media-panel" aria-labelledby="camera-heading">
+            <div class="panel-heading">
+              <h2 id="camera-heading">Your view <span>LIVE INPUT</span></h2>
+              <span id="camera-status" class="quiet-badge">Camera off</span>
+            </div>
+            <div class="viewfinder">
+              <video
+                id="preview"
+                autoplay
+                playsinline
+                muted
+                hidden
+                aria-label="Your shared camera preview"
+              ></video>
+              <div id="camera-placeholder" class="camera-placeholder">
+                <svg
+                  width="48"
+                  height="48"
+                  viewBox="0 0 48 48"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <rect
+                    x="7"
+                    y="12"
+                    width="25"
+                    height="24"
+                    rx="6"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                  />
+                  <path
+                    d="m32 20 9-5v18l-9-5"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                    stroke-linejoin="round"
+                  />
+                  <path
+                    d="m9 8 30 32"
+                    stroke="currentColor"
+                    stroke-width="1.5"
+                  />
+                </svg>
+                <h3>A little more context</h3>
+                <p>
+                  Share your camera to ask about<br />what is in front of you.
+                </p>
+                <span>Camera is off until you choose to share.</span>
+              </div>
+              <span class="view-label"
+                >YOUR CAMERA <span>/ NOT RECORDED BY THIS APP</span></span
+              >
+            </div>
+            <div class="session-bar">
+              <span id="connection" class="connection" data-state="idle"
+                ><i></i><span>Ready when you are</span></span
+              ><span id="duration">00:00</span>
+            </div>
+            <p id="status" role="status">Loading the app configuration...</p>
+            <div class="controls">
+              <button id="start" class="primary" disabled>
+                Start conversation <span aria-hidden="true">→</span>
+              </button>
+              <button id="mute" class="secondary" disabled aria-pressed="false">
+                Mute mic
+              </button>
+              <button
+                id="camera"
+                class="secondary"
+                disabled
+                aria-pressed="false"
+              >
+                Share camera
+              </button>
+              <button id="end" class="end" disabled>End</button>
+            </div>
+            <audio
+              id="audio"
+              controls
+              aria-label="Agent audio playback"
+            ></audio>
+            <p class="privacy">
+              You are speaking with AI. Starting shares microphone audio with
+              Azure. Camera sharing is separate and optional. This app does not
+              save media or captions; provider policies still apply.
+            </p>
+          </section>
+          <section
+            class="conversation-panel"
+            aria-labelledby="conversation-heading"
+          >
+            <div class="panel-heading">
+              <h2 id="conversation-heading">Conversation</h2>
+              <span class="quiet-badge">Live captions</span>
+            </div>
+            <div
+              id="captions"
+              class="captions"
+              role="log"
+              aria-label="Conversation captions"
+              aria-live="polite"
+              aria-relevant="additions text"
+              tabindex="0"
+            >
+              <div class="empty-state">
+                <span class="spark" aria-hidden="true">✦</span>
+                <h3>Let's start with a question.</h3>
+                <p>
+                  Your words and the agent's replies<br />will appear here as
+                  you talk.
+                </p>
+                <ul id="suggestions"></ul>
+              </div>
+            </div>
+            <div class="tool-section">
+              <div class="tool-label">
+                <span class="tool-dot"></span> BACKEND ACTIVITY
+              </div>
+              <div id="tool" role="status">
+                No tools called yet. Try asking about Bengaluru's temperature.
+              </div>
+            </div>
+            <p class="caption-note">
+              Captions are approximate. Generated text does not confirm audio
+              playback.
+            </p>
+          </section>
+        </div>
+        <div id="error" class="error" role="alert" hidden></div>
+        <footer>
+          <span>BUILT FOR NATURAL BACK-AND-FORTH</span
+          ><span>Native audio · Live video input · Scenario tools</span>
+        </footer>
+      </main>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

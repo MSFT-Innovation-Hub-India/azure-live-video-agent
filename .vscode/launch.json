@@ -1,0 +1,20 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Live video agent (local browser app)",
+      "type": "node",
+      "request": "launch",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "skipFiles": ["<node_internals>/**"],
+      "serverReadyAction": {
+        "pattern": "\"url\":\"(http://127\\.0\\.0\\.1:[0-9]+)\"",
+        "uriFormat": "%s",
+        "action": "openExternally"
+      }
+    }
+  ]
+}

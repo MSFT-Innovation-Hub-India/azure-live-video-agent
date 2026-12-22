@@ -1,0 +1,83 @@
+# Live Studio: video + audio agent
+
+A working local browser application for the first **Live questions** scenario:
+
+- Microphone input, live camera input and spoken replies over **one WebRTC connection** to Azure GPT-Live.
+- Full-duplex conversation, independent camera sharing and microphone mute, a local preview, and streaming user/agent captions.
+- A real server-side `get_bengaluru_temperature` function that always returns **21 degrees Celsius**, clearly identified as a fixed demo reading.
+- Reusable media/session/caption modules; scenario prompts and tools live separately under `src/scenarios`.
+
+## Run locally
+
+Requires **Node.js 22.18+**, npm, an Azure CLI sign-in or managed identity with inference permissions, and a current desktop Chromium-based browser with microphone/camera support.
+
+```powershell
+npm ci
+az login
+npm run dev
+```
+
+Open **http://127.0.0.1:3000**. Select **Start conversation** and allow microphone access. Then select **Share camera** if wanted. Ask what the camera shows, or say **“What is the temperature in Bengaluru?”** The backend activity panel shows actual function execution and its fixed result. This is not a live weather forecast.
+
+The existing Azure resource was discovered read-only. Defaults in `config/communication.json` use its returned Azure OpenAI endpoint and the existing `gpt-live-1.2` and `gpt-6-luna` deployments. No resources are created by this application. To use different deployments, copy `.env.example` to `.env` and update it, or change the declarative configuration. No API keys are used.
+
+When using managed identity, grant the identity the appropriate Azure OpenAI inference role at the resource scope. `AZURE_CLIENT_ID` selects a user-assigned managed identity; otherwise `DefaultAzureCredential` supports local Azure CLI identity or the environment's default managed identity. Do not put credentials in the client or source control.
+
+Press **F5** in VS Code to run the local browser-app launch configuration. This app is not a Python hosted agent and does not use Agent Inspector. Restart the server after backend/config changes. For built assets:
+
+```powershell
+npm run build
+npm start
+```
+
+## How it works
+
+The browser offers audio, a send-only H.264 video transceiver and a data channel. The Node backend obtains an Entra token and exchanges SDP with Azure's `/openai/v1/live/sessions`. The browser then streams media directly to Azure. An authenticated backend **WebSocket sideband carries control/tool events only**; primary media is never relayed over WebSockets.
+
+GPT-Live delegates the temperature question to the configured Responses deployment. Its function-call event reaches the trusted backend, which validates the active scenario, tool name and arguments, executes the handler, submits the result and continues the response. The UI shows server-originated tool activity over same-origin server-sent events.
+
+Camera sharing starts off and can be stopped/resumed without restarting audio. End stops capture immediately and awaits bounded Azure finalization. Closing the tab requests cleanup; a server lease handles lost browsers. No raw media, SDP or transcripts are saved by this app. Azure data-handling/billing policies still apply; captions are approximate and do not prove audio playback.
+
+## Configuration and extension
+
+`config/communication.json` contains the server-side deployments, voice, connection/close/lease timeouts and concurrency cap. It is schema-validated; unknown settings are rejected. The tested Azure endpoint rejects OpenAI's `speech_eagerness`, so it is intentionally absent.
+
+`src/scenarios/live-questions/index.ts` owns this scenario's metadata, conversational instructions, backend instructions, tool schema and read-only handler. Add future scenarios there and register them in `src/server/scenarios.ts`; the shared WebRTC code does not need modification. Additional scenarios and in-session switching are deliberately deferred for this first base-experience slice.
+
+| Area | Files |
+|---|---|
+| Browser experience | `src/client/main.ts`, `index.html`, `style.css` |
+| Reusable WebRTC lifecycle | `src/client/live-session.ts` |
+| Concurrent captions | `src/client/transcripts.ts` |
+| Entra + Azure Live adapter | `src/server/azure-live.ts` |
+| Session ownership / tool events | `src/server/sessions.ts` |
+| Scenario registry / tool dispatch | `src/server/scenarios.ts` |
+
+## Verification
+
+```powershell
+npm run build
+npm run format:check
+npm test
+npm run test:browser
+# Calls real Azure deployments and incurs usage charges:
+npm run test:live
+```
+
+Browser tests use synthetic microphone/camera devices, not your actual devices. On Windows they use installed Edge; set `PLAYWRIGHT_CHANNEL=chrome` to use installed Chrome. On other platforms install Playwright's Chromium if it is missing (`npx playwright install chromium`).
+
+The live test verifies WebRTC audio send/receive, video RTP transmission, actual backend function execution, spoken-response captions containing the temperature and graceful close. It also checks that the model reads a word shown only in a synthetic camera stream. By default it asks the Live frontend to handle a test temperature question through an instruction event so it does not depend on microphone speech recognition. Optionally set `LIVE_AUDIO_FILE` to an absolute path to a synthetic WAV containing about 15 seconds of initial silence followed by the spoken temperature question; then the test uses microphone audio instead of injecting that request. Both paths use the Live frontend and its configured delegation. The spoken-question → tool → spoken-answer path was exercised against Azure. No real user recording is needed.
+
+Headless tests disable GPU video acceleration because the tested environment's accelerated path ended camera capture before video packets were sent. Normal interactive browsers retain their own settings. If real-device sharing ends, the UI reports it and keeps voice available; retry sharing or check the browser's camera/graphics settings.
+
+## Boundaries and troubleshooting
+
+**Local demo only:** the server binds to `127.0.0.1`, restricts Host/Origin and scopes sessions with an HttpOnly SameSite ownership cookie. It does **not** implement multi-user Entra web sign-in, a public deployment, distributed state or a production SLA. Do not expose/port-forward it as an authenticated service.
+
+- **Authentication failure:** ensure `az login` uses the intended identity/subscription and that identity has inference permissions. The app does not change RBAC automatically.
+- **Azure HTTP rejection:** the UI reports status/code/parameter without exposing tokens or SDP. Check the exact deployment name and Azure GPT-Live contract, not the generic Realtime API.
+- **No connection:** check outbound Azure media/ICE connectivity and browser WebRTC support. There is no WebSocket media fallback.
+- **Camera/audio blocked:** grant permissions from the browser UI; a missing/denied camera does not require ending voice. Use the audio playback control if autoplay is blocked. Headphones help prevent acoustic feedback.
+- **Finalization unconfirmed:** local capture has stopped, but final provider usage was not received. Do not interpret that as zero billed usage.
+
+See the [requirements and design](specs/solution-design.md), [engineering log](specs/engineering-log.md), [version 1 development usage](specs/development-usage-v1.md), and [agent instructions](AGENTS.md). Production NFR targets remain proposals, not measured guarantees.
