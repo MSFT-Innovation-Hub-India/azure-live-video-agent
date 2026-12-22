@@ -9,10 +9,10 @@
 
 ## Engineering loop
 
-1. Understand the requirement and existing code; identify assumptions, trust boundaries, related tests and affected documentation.
+1. Before planning, implementing, or debugging, read the [engineering log](specs/engineering-log.md) for prior decisions, known pitfalls, and failed approaches. Then review the requirement and existing code; identify assumptions, trust boundaries, related tests, and affected documentation.
 2. Make the smallest coherent change with explicit error handling, typed/validated boundaries, accessibility and privacy by default. Follow existing project conventions.
 3. Add focused tests for new behavior and negative/security paths; run the smallest relevant tests plus type/lint/build checks as applicable. Never claim verification without evidence.
-4. Review requirements and isolation, update directly affected specs, and record substantive decisions, failed approaches and sanitized evidence in `specs/engineering-log.md`. Do not repeat known failed approaches without new evidence.
+4. Review requirements and isolation, update directly affected specs, and record new reusable learnings, substantive decisions, and failed approaches in the engineering log before handoff. Include sanitized evidence and the resolution or next check. Do not retry a known failed approach unless new evidence or changed conditions justify it; record why.
 5. State remaining blockers and unverified assumptions. Never store secrets, audio/video, raw SDP, private transcripts or personal data in instructions, logs or memory.
 
 ### Subagent delegation
