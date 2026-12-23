@@ -21,6 +21,15 @@
 - Give each subagent a bounded objective, relevant requirements, file ownership, and expected deliverables. Avoid overlapping edits. The lead coordinates dependencies, integrates the results, and verifies the combined change end to end.
 - In the handoff for substantial features, report how many subagents were used and what they owned. If none were used, say why.
 
+## Deployment route
+
+- For this repository, use **Azure CLI (`az`)** to deploy or redeploy the solution. Follow [the deployment runbook](docs/deployment.md) before any deployment.
+- Normal application updates must use the existing Azure Container Registry and Container App: `az acr build`, resolve the image digest, then `az containerapp update --image`. Do not provision replacement resources.
+- Do not introduce or require azd, `azure.yaml`, or an azd deployment plan for this CLI route. Missing azd artifacts are not a deployment blocker. Do not select an azd-only workflow merely because the user asks to deploy.
+- For image-only updates, preserve ingress/IP rules, managed identity, registry configuration, environment variables, scaling and other non-image settings. Do not reapply `infra/container-app.bicep`; its empty allowlist default can remove existing restrictions.
+- Verify the selected subscription and existing target, retain the previous image digest for recovery, run relevant application checks, wait for the new revision to be healthy/ready with intended traffic, and verify deployed behavior before claiming success.
+- A request to change infrastructure or deployment tooling requires separate scoping; do not infer it from a routine redeployment request. These instructions select the route, not authorization to deploy without a user request.
+
 ## Provider and scenario safeguards
 
 - Verify the Azure GPT-Live-specific documentation, actual deployment name, endpoint, API features, quota and RBAC before implementation; do not substitute the generic Realtime API or an OpenAI example without checking compatibility.

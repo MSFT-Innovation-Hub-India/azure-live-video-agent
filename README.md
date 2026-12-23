@@ -7,6 +7,16 @@ A working local browser application for the first **Live questions** scenario:
 - A server-side `get_exchange_rate` tool that looks up the latest available Frankfurter reference rate for a currency pair, such as USD to INR.
 - Reusable media/session/caption modules; scenario prompts and tools live separately under `src/scenarios`.
 
+## Contents
+
+- [Run locally](#run-locally)
+- [Container Apps](#container-apps) and [Azure CLI deployment runbook](docs/deployment.md)
+- [How it works](#how-it-works)
+- [Configuration and extension](#configuration-and-extension)
+- [Workspace guide: files, tooling and their purposes](docs/workspace-guide.md)
+- [Verification](#verification)
+- [Boundaries and troubleshooting](#boundaries-and-troubleshooting)
+
 ## Run locally
 
 Requires **Node.js 22.18+**, npm, an Azure CLI sign-in or managed identity with inference permissions, and a current desktop Chromium-based browser with microphone/camera support.
@@ -33,6 +43,9 @@ npm start
 ```
 
 ## Container Apps
+
+Use the [Azure CLI deployment runbook](docs/deployment.md) for subsequent
+deployments. This repository uses `az`, not azd.
 
 The exchange-rate version was deployed on 2026-12-23 to
 [Live Studio](https://videoagent-live.whitemoss-1ee70859.southindia.azurecontainerapps.io)
@@ -74,14 +87,9 @@ Camera sharing starts off and can be stopped/resumed without restarting audio. E
 
 `src/scenarios/live-questions/index.ts` owns this scenario's metadata, conversational instructions, backend instructions, tool schema and read-only handler. Add future scenarios there and register them in `src/server/scenarios.ts`; the shared WebRTC code does not need modification. Additional scenarios and in-session switching are deliberately deferred for this first base-experience slice.
 
-| Area | Files |
-|---|---|
-| Browser experience | `src/client/main.ts`, `index.html`, `style.css` |
-| Reusable WebRTC lifecycle | `src/client/live-session.ts` |
-| Concurrent captions | `src/client/transcripts.ts` |
-| Entra + Azure Live adapter | `src/server/azure-live.ts` |
-| Session ownership / tool events | `src/server/sessions.ts` |
-| Scenario registry / tool dispatch | `src/server/scenarios.ts` |
+See the [workspace guide](docs/workspace-guide.md) for the source-file map,
+Playwright tests, TypeScript/Vite configurations, generated folders and what
+actually runs in the deployed container.
 
 ## Verification
 
