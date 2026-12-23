@@ -9,6 +9,7 @@ A working local browser application for the first **Live questions** scenario:
 
 ## Contents
 
+- [Watch the demo](#watch-the-demo)
 - [Clone, configure and run locally](#run-locally)
 - [Container Apps](#container-apps) and [Azure CLI deployment runbook](docs/deployment.md)
 - [How it works](#how-it-works)
@@ -19,6 +20,29 @@ A working local browser application for the first **Live questions** scenario:
 - [Engineering workflow and testing automation](docs/engineering-and-testing.md)
 - [Post-v1 Copilot orchestration evidence](specs/development-usage-post-v1.md)
 - [Boundaries and troubleshooting](#boundaries-and-troubleshooting)
+
+## Watch the demo
+
+[![Watch the Azure GPT-Live demo: live vision, full-duplex conversation and backend tools](https://i.ytimg.com/vi/QWBR7cfTywY/hqdefault.jpg)](https://youtu.be/QWBR7cfTywY)
+
+**See, Speak, Interrupt: Azure GPT-Live in a Real-Time AI Conversation**
+
+Click the preview to watch the video on YouTube. The recorded conversation
+showcases:
+
+- **Live visual understanding:** enable the camera and show a phone; the assistant
+  describes visible details such as its apparent brand, wallpaper and displayed date.
+- **Listening while speaking:** ask for USD-to-INR conversion while the assistant
+  is still answering a JPY-to-INR question. It acknowledges the additional request
+  and addresses both, demonstrating full-duplex conversation rather than a rigid
+  turn-by-turn exchange.
+- **Tool-backed currency answers:** the exchange-rate scenario uses GPT-Live's
+  Responses delegation and a trusted Node.js tool to retrieve Frankfurter
+  reference rates for Japanese yen and US dollars against Indian rupees.
+- **Expressive speech:** ask for a joke delivered with emotion, shifting from
+  practical assistance to a more playful speaking style.
+- **Multilingual conversation:** ask for a greeting in Hindi before ending
+  the session.
 
 ## Run locally
 

@@ -154,3 +154,12 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
 - Local verification: build/typecheck, 67 Vitest cases (including 16 documentation
   files), formatting and both mocked browser cases passed. The new GitHub-hosted
   Windows/Linux matrix has not run from this workspace; verify it after pushing.
+
+### Recorded demo entrypoint
+
+- 2026-12-23: Added a [README video preview](../README.md#watch-the-demo) linking
+  to the user's published YouTube recording, with a capability summary based on
+  the user's description: live phone visuals, overlapping JPY/USD conversion
+  requests, backend reference-rate tools, expressive speech and a Hindi greeting.
+  The preview uses YouTube's hosted thumbnail rather than copying camera imagery
+  into the repository. This is a demo illustration, not new live-test evidence.
