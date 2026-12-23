@@ -26,9 +26,10 @@ if (
   app.use(vite.middlewares);
 }
 
-const server = app.listen(config.port, "127.0.0.1", () => {
+const server = app.listen(config.port, config.bindHost, () => {
   log("server_ready", {
-    url: `http://127.0.0.1:${config.port}`,
+    bindHost: config.bindHost,
+    port: config.port,
     model: config.liveDeployment,
   });
 });

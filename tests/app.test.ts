@@ -27,6 +27,7 @@ describe("loopback session API", () => {
       .get("/api/bootstrap")
       .set("Host", host)
       .expect(200);
+    expect(result.headers["set-cookie"]?.[0]).not.toContain("Secure");
     expect(result.body.scenarios[0].id).toBe("live-questions");
     expect(result.headers["cache-control"]).toBe("no-store");
     await request(app)
@@ -62,5 +63,72 @@ describe("loopback session API", () => {
         instructions: "override",
       })
       .expect(400);
+  });
+
+  it("supports an explicitly configured hosted HTTPS origin", async () => {
+    const hostedConfig = loadConfig({
+      HOST: "0.0.0.0",
+      PORT: "8080",
+      ALLOWED_HOSTS: "app.example",
+      ALLOWED_ORIGINS: "https://app.example",
+    });
+    const hostedApp = createApp(hostedConfig, sessions);
+
+    const result = await request(hostedApp)
+      .get("/api/bootstrap")
+      .set("Host", "app.example")
+      .expect(200);
+    expect(result.headers["set-cookie"]?.[0]).toContain("Secure");
+    expect(hostedConfig.allowedOrigins).toEqual(["https://app.example"]);
+
+    await request(hostedApp)
+      .post("/api/sessions")
+      .set("Host", "attacker.example")
+      .set("Origin", "https://app.example")
+      .send({})
+      .expect(403);
+
+    const cookies = result.headers["set-cookie"];
+    if (!cookies) throw new Error("Missing hosted browser identity cookie.");
+    await request(hostedApp)
+      .post("/api/sessions")
+      .set("Host", "app.example")
+      .set("Origin", "https://app.example/")
+      .set("Cookie", cookies)
+      .send({})
+      .expect(400);
+  });
+
+  it("does not permit an implicit hosted bind without a trusted origin", () => {
+    expect(() =>
+      loadConfig({
+        HOST: "0.0.0.0",
+      }),
+    ).toThrow(/explicit ALLOWED_ORIGINS/);
+  });
+
+  it("rejects nonloopback binds with HTTP or loopback-only origins", () => {
+    expect(() =>
+      loadConfig({
+        HOST: "0.0.0.0",
+        ALLOWED_ORIGINS: "http://localhost:3000",
+      }),
+    ).toThrow(/requires HTTPS origins/);
+  });
+
+  it("rejects cross-host requests even when both Host and Origin are allowlisted", async () => {
+    const hostedConfig = loadConfig({
+      HOST: "0.0.0.0",
+      ALLOWED_HOSTS: "app.example,other.example",
+      ALLOWED_ORIGINS: "https://app.example,https://other.example",
+    });
+    const hostedApp = createApp(hostedConfig, sessions);
+
+    await request(hostedApp)
+      .post("/api/sessions")
+      .set("Host", "other.example")
+      .set("Origin", "https://app.example")
+      .send({})
+      .expect(403);
   });
 });

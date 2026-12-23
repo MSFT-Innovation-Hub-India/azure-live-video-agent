@@ -30,6 +30,23 @@ npm run build
 npm start
 ```
 
+## Container Apps
+
+The Dockerfile builds the application without local Docker using `az acr build`;
+`.dockerignore` limits the uploaded build context to required source files.
+`infra/container-app.bicep` deploys a single-replica app with **public HTTPS
+ingress and no user sign-in**, using an existing user-assigned managed identity.
+Set `BIND_HOST=0.0.0.0` and `ALLOWED_ORIGINS` to the exact HTTPS app origin; the
+default bind and origins remain local-only. Set `AZURE_CLIENT_ID` to the assigned
+identity's client ID.
+
+While `allowedIpRanges` is empty, anyone on the internet can use the app and incur
+model charges. To restrict it, redeploy with that parameter set to the allowed
+CIDR ranges. Rules added only in the portal are overwritten by the next template
+deployment. The one always-on replica incurs compute charges; horizontal scaling
+is unsafe until session ownership is shared or requests are routed to their
+owning replica.
+
 ## How it works
 
 The browser offers audio, a send-only H.264 video transceiver and a data channel. The Node backend obtains an Entra token and exchanges SDP with Azure's `/openai/v1/live/sessions`. The browser then streams media directly to Azure. An authenticated backend **WebSocket sideband carries control/tool events only**; primary media is never relayed over WebSockets.
@@ -72,7 +89,7 @@ Headless tests disable GPU video acceleration because the tested environment's a
 
 ## Boundaries and troubleshooting
 
-**Local demo only:** the server binds to `127.0.0.1`, restricts Host/Origin and scopes sessions with an HttpOnly SameSite ownership cookie. It does **not** implement multi-user Entra web sign-in, a public deployment, distributed state or a production SLA. Do not expose/port-forward it as an authenticated service.
+**Demo only:** by default the server binds to `127.0.0.1`, restricts Host/Origin and scopes sessions with an HttpOnly SameSite ownership cookie. An explicitly configured container deployment is also supported. It does **not** implement user sign-in, distributed state or a production SLA; the cookie and Host/Origin checks are not authentication.
 
 - **Authentication failure:** ensure `az login` uses the intended identity/subscription and that identity has inference permissions. The app does not change RBAC automatically.
 - **Azure HTTP rejection:** the UI reports status/code/parameter without exposing tokens or SDP. Check the exact deployment name and Azure GPT-Live contract, not the generic Realtime API.

@@ -31,6 +31,6 @@
 ## Current implementation
 
 - Node 22.18+ runs erasable TypeScript directly; `npm run build` typechecks and compiles browser/server output. `npm test` covers tools, captions and API/session behavior; `npm run test:browser` uses synthetic media. `npm run test:live` uses Azure and incurs usage charges.
-- The app is a loopback-only local demo, not an authenticated public service. The browser has an opaque local ownership cookie; Azure credentials remain on the backend. Do not expose it publicly without adding application authentication and deployment hardening.
+- The app is a loopback-only local demo, not an authenticated public service. The browser has an opaque local ownership cookie; Azure credentials remain on the backend.
 - Azure currently rejects `session.speech_eagerness` in the tested deployment. Do not copy that field from OpenAI examples without revalidating support.
 - If you are in VS Code, read the vscode-microsoft-foundry skill first.

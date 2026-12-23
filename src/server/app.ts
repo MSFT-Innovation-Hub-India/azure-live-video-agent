@@ -27,21 +27,73 @@ const requestSchema = z
 export function createApp(config: Config, sessions: Sessions) {
   const app = express();
   app.disable("x-powered-by");
-  const hosts = new Set([
-    `127.0.0.1:${config.port}`,
-    `localhost:${config.port}`,
-  ]);
+  const normalizeHost = (host: string): string =>
+    host
+      .trim()
+      .toLowerCase()
+      .replace(/:(80|443)$/, "");
+  const hosts = new Set(config.allowedHosts.map((host) => normalizeHost(host)));
+  const origins = new Set(
+    config.allowedOrigins.map((origin) => origin.toLowerCase()),
+  );
+  const secureCookie = config.allowedOrigins.every((origin) =>
+    origin.startsWith("https://"),
+  );
+  const requestHost = (host: string | undefined): string =>
+    normalizeHost(host ?? "");
+  const originByHost = new Map(
+    config.allowedOrigins.map((origin) => [
+      normalizeHost(new URL(origin).host),
+      origin.toLowerCase(),
+    ]),
+  );
+  const allowedHost = (host: string | undefined): boolean =>
+    hosts.has(requestHost(host));
+  const normalizeOrigin = (origin: string): string => {
+    const url = new URL(origin);
+    return url.origin.toLowerCase();
+  };
+  const associatedOrigin = (host: string | undefined): boolean => {
+    const normalizedHost = requestHost(host);
+    return originByHost.has(normalizedHost);
+  };
   const owner = (cookie: string | undefined): string | undefined =>
     cookie?.match(/(?:^|;\s*)live_owner=([a-f0-9-]{36})(?:;|$)/)?.[1];
   app.use((req, res, next) => {
-    if (!hosts.has(req.headers.host ?? ""))
+    const headerHost = req.headers.host;
+    if (!allowedHost(headerHost) || !associatedOrigin(headerHost))
       return next(
-        new AppError(
-          403,
-          "host_denied",
-          "Use the configured localhost address.",
-        ),
+        new AppError(403, "host_denied", "Use a configured application host."),
       );
+    const rawOrigin = req.headers.origin;
+    let normalizedRequestOrigin: string | undefined;
+    if (rawOrigin) {
+      try {
+        normalizedRequestOrigin = normalizeOrigin(rawOrigin);
+      } catch {
+        return next(
+          new AppError(
+            403,
+            "origin_denied",
+            "Session controls require a same-origin request.",
+          ),
+        );
+      }
+      const normalizedHost = requestHost(headerHost);
+      const hostOrigin = originByHost.get(normalizedHost);
+      if (
+        !origins.has(normalizedRequestOrigin) ||
+        hostOrigin !== normalizedRequestOrigin
+      ) {
+        return next(
+          new AppError(
+            403,
+            "origin_denied",
+            "Session controls require a same-origin request.",
+          ),
+        );
+      }
+    }
     res.set({
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
@@ -52,7 +104,7 @@ export function createApp(config: Config, sessions: Sessions) {
       res.set("Cache-Control", "no-store");
       if (
         req.method !== "GET" &&
-        req.headers.origin !== `http://${req.headers.host}`
+        (!normalizedRequestOrigin || !origins.has(normalizedRequestOrigin))
       ) {
         return next(
           new AppError(
@@ -80,6 +132,7 @@ export function createApp(config: Config, sessions: Sessions) {
       res.cookie("live_owner", randomUUID(), {
         httpOnly: true,
         sameSite: "strict",
+        secure: secureCookie,
         path: "/",
       });
     res.json({

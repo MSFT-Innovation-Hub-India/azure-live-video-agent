@@ -36,3 +36,22 @@ Perform the design's Azure contract spike, confirm browser/codec/network support
 The current app is a loopback-only single-scenario demo with opaque local browser ownership, Entra backend authentication, direct WebRTC media, trusted sideband tool execution and transient captions. It does not implement production multi-user web authentication, scenario switching, distributed state or the proposed production NFR benchmarks. No persistent Azure infrastructure/RBAC was changed; real integration tests created short-lived billable Live/Responses sessions.
 
 The point-in-time Copilot Fusion development model, token and tool-call record for this version is kept separately in [version 1 development usage](development-usage-v1.md).
+
+## Lobby kiosk deployment
+
+- The kiosk must not require user sign-in. The user explicitly approved temporary unrestricted HTTPS access for the initial Azure test and intends to add an allowlist afterward. Until then, anyone on the internet can access the demo and incur model charges. Do not infer lobby addresses from the deployment machine. An IP rule trusts the egress network, not an individual device; after configuring it, verify access from the lobby and rejection from a separate network.
+- The local app currently binds only to loopback and allows only HTTP localhost origins. Container deployment needs an explicit hosted origin and bind address without relaxing the local defaults. Keep the app's managed identity for model inference separate from this ingress decision.
+
+### Internal Container Apps deployment
+
+- 2026-12-22: Built the image remotely using ACR and deployed `videoagent-live` with internal-only ingress in the existing `pcdotai-agent` environment. A user-assigned identity has resource-scoped `AcrPull` and `Cognitive Services OpenAI User` assignments. One replica remains active and incurs compute charges.
+- The internal HTTPS bootstrap returned 200 from inside the container; its managed identity obtained a token and a Responses model request returned 200. The revision is healthy. A public browser receives 404 because internal ingress is reachable only from apps in the same environment. End-to-end GPT-Live media and Live model access from this deployment remain unverified.
+- Container Apps HTTP ingress has a documented 240-second request timeout. The app closes its session when its server-sent event connection errors; verify long-running sessions in the target environment before relying on them.
+- Public access remains blocked by the workspace requirement for application authentication and deployment hardening. The user's requested temporary unauthenticated internet access conflicts with that requirement; the ownership cookie and Host/Origin checks are not authentication.
+- A Node `fetch` loopback probe with a custom Host header returned 403 even though the configured host was correct. A direct `node:http` probe and an internal HTTPS ingress probe both returned 200; do not infer an ingress failure from that loopback `fetch` result.
+- At a later check the app's ingress had independently changed to external, with no IP restrictions, while `ALLOWED_ORIGINS` still named the internal host; the public hostname returned 403 `host_denied`. Ingress visibility changes the hostname, so the allowed origin must change with it.
+
+### Public anonymous deployment
+
+- 2026-12-22: The user removed the workspace's no-public-exposure requirement and waived user authentication in FR-14 for this demo. Redeployed the same image with external ingress and the public origin. Anyone on the internet can use it until `allowedIpRanges` is set.
+- Against the public URL, the live test passed with synthetic media: GPT-Live session via managed identity, audio both ways, outbound video, the temperature tool, a camera word read-back and close. A separate session stayed `active` for 265 seconds, so the 240-second ingress request timeout did not cut the server-sent event stream. Longer sessions up to the 900-second limit and the physical kiosk browser are unverified.
