@@ -135,7 +135,7 @@ test("supports camera opt-in, duplex captions, tools, mute and clean stop", asyn
       {
         type: "session.input_transcript.delta",
         event_id: "3",
-        delta: " the temperature?",
+        delta: " the exchange rate?",
         start_ms: 200,
         end_ms: 400,
       },
@@ -145,18 +145,18 @@ test("supports camera opt-in, duplex captions, tools, mute and clean stop", asyn
       new CustomEvent("test-notice", {
         detail: {
           type: "tool",
-          message: "Bengaluru: 21 degrees Celsius (fixed demo tool result)",
+          message: "1 USD = 92.43 INR (Frankfurter reference rate, 2026-12-23)",
         },
       }),
     );
   });
   await expect(page.locator(".caption.user")).toContainText(
-    "What is the temperature?",
+    "What is the exchange rate?",
   );
   await expect(page.locator(".caption.assistant")).toContainText(
     "Let me check.",
   );
-  await expect(page.locator("#tool")).toContainText("21 degrees Celsius");
+  await expect(page.locator("#tool")).toContainText("1 USD = 92.43 INR");
   await page.getByRole("button", { name: "Stop camera", exact: true }).click();
   await expect(page.locator("#preview")).toBeHidden();
   await page.getByRole("button", { name: "End", exact: true }).click();

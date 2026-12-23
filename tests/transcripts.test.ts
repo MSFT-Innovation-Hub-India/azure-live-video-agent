@@ -21,14 +21,14 @@ describe("full-duplex caption assembly", () => {
     store.append({
       type: "session.input_transcript.delta",
       event_id: "3",
-      delta: " the temperature?",
+      delta: " the exchange rate?",
       start_ms: 300,
       end_ms: 600,
     });
     expect(
       store.captions().map((entry) => [entry.speaker, entry.text]),
     ).toEqual([
-      ["user", "What is the temperature?"],
+      ["user", "What is the exchange rate?"],
       ["assistant", "Let me check."],
     ]);
   });

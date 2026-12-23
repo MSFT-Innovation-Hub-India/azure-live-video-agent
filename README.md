@@ -4,7 +4,7 @@ A working local browser application for the first **Live questions** scenario:
 
 - Microphone input, live camera input and spoken replies over **one WebRTC connection** to Azure GPT-Live.
 - Full-duplex conversation, independent camera sharing and microphone mute, a local preview, and streaming user/agent captions.
-- A real server-side `get_bengaluru_temperature` function that always returns **21 degrees Celsius**, clearly identified as a fixed demo reading.
+- A server-side `get_exchange_rate` tool that looks up the latest available Frankfurter reference rate for a currency pair, such as USD to INR.
 - Reusable media/session/caption modules; scenario prompts and tools live separately under `src/scenarios`.
 
 ## Run locally
@@ -17,7 +17,9 @@ az login
 npm run dev
 ```
 
-Open **http://127.0.0.1:3000**. Select **Start conversation** and allow microphone access. Then select **Share camera** if wanted. Ask what the camera shows, or say **“What is the temperature in Bengaluru?”** The backend activity panel shows actual function execution and its fixed result. This is not a live weather forecast.
+Open **http://127.0.0.1:3000**. Select **Start conversation** and allow microphone access. Then select **Share camera** if wanted. Ask **“How many Indian rupees is one US dollar?”** The trusted Node.js backend calls [Frankfurter's public v2 API](https://frankfurter.dev/) and returns the base currency, quote currency, rate, date and source.
+
+Frankfurter rates are the latest available **reference rates**, not live executable trading rates. The public service is keyless but has no uptime guarantee. A failed or unavailable lookup is reported as an error rather than replaced with a fabricated rate. The tool accepts `base_currency` and `quote_currency` as uppercase three-letter currency codes.
 
 The existing Azure resource was discovered read-only. Defaults in `config/communication.json` use its returned Azure OpenAI endpoint and the existing `gpt-live-1.2` and `gpt-6-luna` deployments. No resources are created by this application. To use different deployments, copy `.env.example` to `.env` and update it, or change the declarative configuration. No API keys are used.
 
@@ -31,6 +33,12 @@ npm start
 ```
 
 ## Container Apps
+
+The exchange-rate version was deployed on 2026-12-23 to
+[Live Studio](https://videoagent-live.whitemoss-1ee70859.southindia.azurecontainerapps.io)
+as revision `videoagent-live--0000003`. Its existing IP allow rule and managed
+identity were preserved. Synthetic speech verified the deployed backend's
+Frankfurter tool, full-duplex audio and video input.
 
 The Dockerfile builds the application without local Docker using `az acr build`;
 `.dockerignore` limits the uploaded build context to required source files.
@@ -47,11 +55,16 @@ deployment. The one always-on replica incurs compute charges; horizontal scaling
 is unsafe until session ownership is shared or requests are routed to their
 owning replica.
 
+For application-only redeployments, use Azure CLI `az acr build` followed by
+`az containerapp update --image` with the built image digest. No `azure.yaml` is
+required. Verify the new revision is healthy and ingress/identity settings are
+unchanged; do not reapply the Bicep template merely to update code.
+
 ## How it works
 
 The browser offers audio, a send-only H.264 video transceiver and a data channel. The Node backend obtains an Entra token and exchanges SDP with Azure's `/openai/v1/live/sessions`. The browser then streams media directly to Azure. An authenticated backend **WebSocket sideband carries control/tool events only**; primary media is never relayed over WebSockets.
 
-GPT-Live delegates the temperature question to the configured Responses deployment. Its function-call event reaches the trusted backend, which validates the active scenario, tool name and arguments, executes the handler, submits the result and continues the response. The UI shows server-originated tool activity over same-origin server-sent events.
+GPT-Live delegates exchange-rate questions to the configured Responses deployment. Its function-call event reaches the trusted backend, which validates the active scenario, tool name and arguments, calls Frankfurter's public v2 reference-rate API over HTTPS, submits the result and continues the response. The API result contract is `{ base, quote, rate, date, source }`, with `source` identifying Frankfurter. The UI shows server-originated tool activity over same-origin server-sent events. This external lookup is performed by the backend; browser media remains on WebRTC and the optional authenticated sideband carries control/tool events only.
 
 Camera sharing starts off and can be stopped/resumed without restarting audio. End stops capture immediately and awaits bounded Azure finalization. Closing the tab requests cleanup; a server lease handles lost browsers. No raw media, SDP or transcripts are saved by this app. Azure data-handling/billing policies still apply; captions are approximate and do not prove audio playback.
 
@@ -83,7 +96,7 @@ npm run test:live
 
 Browser tests use synthetic microphone/camera devices, not your actual devices. On Windows they use installed Edge; set `PLAYWRIGHT_CHANNEL=chrome` to use installed Chrome. On other platforms install Playwright's Chromium if it is missing (`npx playwright install chromium`).
 
-The live test verifies WebRTC audio send/receive, video RTP transmission, actual backend function execution, spoken-response captions containing the temperature and graceful close. It also checks that the model reads a word shown only in a synthetic camera stream. By default it asks the Live frontend to handle a test temperature question through an instruction event so it does not depend on microphone speech recognition. Optionally set `LIVE_AUDIO_FILE` to an absolute path to a synthetic WAV containing about 15 seconds of initial silence followed by the spoken temperature question; then the test uses microphone audio instead of injecting that request. Both paths use the Live frontend and its configured delegation. The spoken-question → tool → spoken-answer path was exercised against Azure. No real user recording is needed.
+The live test uses a checked-in synthetic WAV to ask the USD-to-INR question over the microphone, exercises the backend tool, checks the spoken-response captions, and verifies WebRTC audio/video, visual word recognition and graceful close. Set `LIVE_AUDIO_FILE` to an absolute path to use a different synthetic WAV; allow around 30 seconds of initial silence for connection setup. No real user recording is needed.
 
 Headless tests disable GPU video acceleration because the tested environment's accelerated path ended camera capture before video packets were sent. Normal interactive browsers retain their own settings. If real-device sharing ends, the UI reports it and keeps voice available; retry sharing or check the browser's camera/graphics settings.
 

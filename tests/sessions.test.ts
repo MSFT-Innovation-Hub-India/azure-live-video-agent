@@ -1,7 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LiveConnection } from "../src/server/azure-live.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { Sessions } from "../src/server/sessions.ts";
+
+afterEach(() => vi.unstubAllGlobals());
 
 export function fixture() {
   let event: (value: unknown) => void = () => undefined;
@@ -32,6 +34,15 @@ export function fixture() {
 
 describe("trusted server event and tool coordination", () => {
   it("executes a completed call once and sends its output before continuation", async () => {
+    const fetch = vi.fn(async () =>
+      Response.json({
+        date: "2026-12-23",
+        base: "USD",
+        quote: "INR",
+        rate: 92.43,
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
     const f = fixture();
     const created = await f.sessions.create("owner", "live-questions", "offer");
     const notice = vi.fn();
@@ -44,8 +55,8 @@ describe("trusted server event and tool coordination", () => {
         item: {
           type: "function_call",
           call_id: "call-1",
-          name: "get_bengaluru_temperature",
-          arguments: "{}",
+          name: "get_exchange_rate",
+          arguments: '{"base_currency":"USD","quote_currency":"INR"}',
         },
       },
     };
@@ -58,7 +69,7 @@ describe("trusted server event and tool coordination", () => {
         type: "response.item.create",
         item: expect.objectContaining({
           call_id: "call-1",
-          output: expect.stringContaining('"temperature":21'),
+          output: expect.stringContaining('"rate":92.43'),
         }),
       }),
     );
@@ -69,9 +80,10 @@ describe("trusted server event and tool coordination", () => {
     expect(notice).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "tool",
-        message: expect.stringContaining("21 degrees Celsius"),
+        message: expect.stringContaining("1 USD = 92.43 INR"),
       }),
     );
+    expect(fetch).toHaveBeenCalledOnce();
     f.sessions.close("owner", created.id);
     f.emit({ type: "session.closed", usage: { seconds: 15 } });
   });
@@ -90,14 +102,56 @@ describe("trusted server event and tool coordination", () => {
         item: {
           type: "function_call",
           call_id: "late",
-          name: "get_bengaluru_temperature",
-          arguments: "{}",
+          name: "get_exchange_rate",
+          arguments: '{"base_currency":"USD","quote_currency":"INR"}',
         },
       },
     });
     f.emit({ type: "session.closed", usage: { seconds: 15 } });
     await vi.waitFor(() => expect(f.connection.dispose).toHaveBeenCalledOnce());
     expect(f.connection.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns an explicit tool error when the rate service fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 503 })),
+    );
+    const f = fixture();
+    const created = await f.sessions.create("owner", "live-questions", "offer");
+    const notice = vi.fn();
+    f.sessions.subscribe("owner", created.id, notice);
+    f.emit({
+      type: "response.event",
+      event: {
+        type: "response.output_item.done",
+        item: {
+          type: "function_call",
+          call_id: "failed-call",
+          name: "get_exchange_rate",
+          arguments: '{"base_currency":"USD","quote_currency":"INR"}',
+        },
+      },
+    });
+    await vi.waitFor(() => expect(f.connection.send).toHaveBeenCalledTimes(2));
+    expect(f.connection.send).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        type: "response.item.create",
+        item: expect.objectContaining({
+          call_id: "failed-call",
+          output: expect.stringContaining('"error"'),
+        }),
+      }),
+    );
+    expect(notice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "error",
+        message: expect.stringContaining("could not be retrieved"),
+      }),
+    );
+    f.sessions.close("owner", created.id);
+    f.emit({ type: "session.closed", usage: { seconds: 15 } });
   });
 
   it("processes final usage before an immediately following socket close", async () => {

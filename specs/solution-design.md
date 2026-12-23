@@ -1,6 +1,6 @@
 # Solution design
 
-**Status:** The base live-questions slice is implemented and locally verified against Azure. This document also describes future multi-scenario/production behavior; those broader acceptance gates remain open. See [README](../README.md) for actual implementation scope.  
+**Status:** The base live-questions slice and Frankfurter exchange-rate tool are implemented locally and verified against Azure using synthetic speech. Future multi-scenario/production acceptance gates remain open. See [README](../README.md) for actual implementation scope.
 **Inputs:** [requirements](requirements.md), [functional specification](functional-requirements.md), [NFRs](non-functional-requirements.md), [architecture](solution-architecture.md), and the supplied GPT-Live screenshot (OpenAI's getting-started page showing full-duplex conversation, video input and Responses delegation). OpenAI examples illustrate concepts; Azure's GPT-Live contract governs the actual Azure implementation.
 
 ## 1. Design criteria
@@ -71,6 +71,14 @@ Dependency direction is `scenario → shared contracts`, never `shared media →
 5. Configure a supported Azure deployment/voice; run the integration acceptance checks and document domain-specific limitations. No edits to shared media, caption or session modules should be necessary.
 
 Suggested initial sample scenarios: `device-help` with `lookup_device_guide` and `product-explorer` with `lookup_product`; use only synthetic, read-only data until actual integrations are approved.
+
+### 4.3 Exchange-rate tool contract
+
+The live-questions scenario's tool is `get_exchange_rate`. It accepts `base_currency` and `quote_currency`, each a validated uppercase three-letter currency code. For example, `{ "base_currency": "USD", "quote_currency": "INR" }` requests the latest available rate for one US dollar in Indian rupees.
+
+The trusted Node.js handler calls Frankfurter's [public v2 API](https://frankfurter.dev/) endpoint, `https://api.frankfurter.dev/v2/rate/{base}/{quote}`, over HTTPS. Its tool result contains `base`, `quote`, `rate`, `date` and `source` (identifying Frankfurter). The `date` is the date supplied by the reference-rate service; the `rate` is not a live executable trading quote. Frankfurter requires no API key and offers no uptime guarantee. Validate inputs and the external response, and surface unsupported currency pairs, malformed responses, timeouts and service errors without fabricating a rate or silently substituting stale data.
+
+The handler uses a five-second timeout, rejects redirects, bounds response size and validates the returned currency pair. Its Azure Live flow passed a synthetic spoken-question test using the local backend.
 
 ## 5. Delegation and tool execution
 

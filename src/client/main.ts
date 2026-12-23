@@ -131,7 +131,7 @@ try {
     transcripts = new Transcripts();
     renderCaptions();
     element("tool").textContent =
-      "No tools called yet. Try asking about Bengaluru's temperature.";
+      "No tools called yet. Try an example question.";
     element("duration").textContent = "00:00";
     void session?.start(scenario.value);
   };

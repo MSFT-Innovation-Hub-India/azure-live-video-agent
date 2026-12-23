@@ -1,6 +1,6 @@
 # Solution architecture
 
-**Status:** The local base communication slice is implemented with Azure GPT-Live integration verified using synthetic media. Multi-scenario and production architecture targets remain proposed; see [README](../README.md) for implemented scope.  
+**Status:** The local base communication slice and Frankfurter exchange-rate tool are implemented and verified with Azure GPT-Live using synthetic media. Multi-scenario and production architecture targets remain proposed; see [README](../README.md) for implemented scope.
 **Related:** [Functional requirements](functional-requirements.md), [NFRs](non-functional-requirements.md), [detailed design](solution-design.md), [engineering log](engineering-log.md).
 
 ## 1. Architecture principles and decisions
@@ -53,7 +53,7 @@ The **sideband WebSocket is not the primary media path**. It is a provider-docum
 
 ### Azure deployment
 
-This view shows the application's deployed Azure resources, based on read-only configuration checks on 2026-12-23. The two resource groups contain other, unrelated resources that are intentionally omitted.
+This view shows the application's Azure resources and deployed Frankfurter integration, verified on 2026-12-23. The two resource groups contain other, unrelated resources that are intentionally omitted.
 
 ```mermaid
 flowchart LR
@@ -63,7 +63,7 @@ flowchart LR
     NET(("Internet"))
     subgraph AZURE["Microsoft Azure"]
         subgraph RGAPP["Container Apps · South India"]
-            APP["videoagent-live<br/>HTTPS ingress with IP allow rule<br/>Node.js backend and scenario tool"]
+            APP["videoagent-live<br/>HTTPS ingress with IP allow rule<br/>Node.js backend"]
             IDENTITY["User-assigned managed identity"]
             ACR["Azure Container Registry<br/>Container image"]
             LOGS["Log Analytics<br/>Application logs"]
@@ -74,16 +74,20 @@ flowchart LR
             LIVE -->|"Delegated reasoning"| RESP
         end
     end
+    FRANKFURTER["Frankfurter public v2 reference-rate API"]
     BROWSER <-->|"HTTPS and WebRTC"| NET
     NET <-->|"HTTPS: app and session setup"| APP
     NET <-->|"Direct WebRTC: audio, video input and events"| LIVE
     APP <-->|"HTTPS session setup and WebSocket control sideband"| LIVE
     APP -.->|"Uses identity"| IDENTITY
+    APP -->|"HTTPS reference rate"| FRANKFURTER
     ACR -->|"Image pull"| APP
     APP -->|"Structured stdout logs"| LOGS
 ```
 
-The browser exchanges signaling and status with the app over HTTPS, but its WebRTC audio and video connect directly to GPT-Live, not through the container. GPT-Live manages the Responses delegation; the Node.js backend executes the scenario tool and returns its result over the control sideband. The temperature tool uses a fixed local demo value, not an external weather service.
+The browser exchanges signaling and status with the app over HTTPS, but its WebRTC audio and video connect directly to GPT-Live, not through the container. GPT-Live manages the Responses delegation; the Node.js backend executes the scenario tool and returns its result over the control sideband. The exchange-rate lookup is a separate backend HTTPS request to Frankfurter; it does not change the WebRTC media or trusted sideband tool path.
+
+The deployed tool calls Frankfurter's public v2 API from the trusted Node.js backend over HTTPS. For `get_exchange_rate`, the backend validates uppercase three-letter `base_currency` and `quote_currency` values and returns `base`, `quote`, `rate`, `date` and `source`. These are latest available reference rates, not live executable trading rates. The public service is keyless and has no uptime guarantee. Revision `videoagent-live--0000003` is healthy and receives all traffic; a synthetic-media test against its Azure URL verified the tool round trip, audio both ways, video input and visual word recognition.
 
 The app and its environment, registry, identity and Log Analytics workspace are in resource group `pcdotai-agent`; the Foundry resource `ai-foundry-common-ihub` is in `rg-foundry-common`. The app uses `id-videoagent-live` with Entra ID for model access (`Cognitive Services OpenAI User`) and registry image pulls (`AcrPull`). The environment routes application logs to Log Analytics; this does not add the metrics or distributed tracing described as future work below.
 
@@ -99,6 +103,7 @@ sequenceDiagram
     participant Live as Azure GPT-Live
     participant Responses as Azure OpenAI Responses model in Microsoft Foundry<br/>gpt-6-luna by default
     participant Tool as Scenario tool
+    participant Frankfurter as Frankfurter public v2 API
     User->>Browser: Select scenario, start and grant microphone permission
     Browser->>Browser: Create peer, audio, send-only video transceiver and data channel, then gather ICE
     Browser->>API: HTTPS offer + selected scenario
@@ -112,13 +117,15 @@ sequenceDiagram
     Live-->>Browser: session.started, transcript deltas and audio track
     User->>Browser: Opt in to camera sharing
     Browser->>Live: Attach video track on negotiated sender
-    User->>Browser: Ask a question requiring delegated work
+    User->>Browser: Ask for an exchange rate
     Browser->>Live: Send microphone audio over WebRTC
     Live->>Responses: Delegate reasoning with configured tools
     Responses-->>Live: Function call request
     Live-->>API: Wrapped function call event via sideband
-    API->>Tool: Validate and execute allowlisted scenario tool
-    Tool-->>API: Result or explicit error
+    API->>Tool: Validate and execute allowlisted get_exchange_rate
+    Tool->>Frankfurter: HTTPS GET latest rate for base and quote
+    Frankfurter-->>Tool: Reference rate, date and currency pair
+    Tool-->>API: base, quote, rate, date and source or explicit error
     API->>Live: Send function output with call ID and response.create
     Live->>Responses: Continue delegated response
     Responses-->>Live: Delegated response output

@@ -1,6 +1,6 @@
 # Version 1 development usage
 
-This is a point-in-time record of the Copilot-assisted work on the first local Live Studio demo: live video input and duplex speech, with the fixed Bengaluru temperature tool. It covers the specification request, implementation and testing, and the automatic conversation summarization immediately afterward. Later chat replies are excluded.
+This is a point-in-time record of the Copilot-assisted work on the first local Live Studio demo: live video input and duplex speech, with the previous demo tool. It covers the specification request, implementation and testing, and the automatic conversation summarization immediately afterward. Later chat replies are excluded. This historical record does not describe or validate the later Frankfurter exchange-rate integration.
 
 ## Copilot orchestration
 
@@ -24,5 +24,3 @@ The original request asked for an iterative “Agentic Loop,” but did not expl
 ## Evidence and access
 
 The record was derived from the local Copilot session log for the **Video agent specifications** session on 2026-12-22. Its completed Fusion records report the model and call/token totals for each development request; the summarization event reports its usage separately. Tool-call starts and subagent events were counted for the two requests. These figures are a historical snapshot, not an automatically updated usage dashboard.
-
-In VS Code, run **Developer: Open Agent Debug Logs** and select the session, if debug capture was enabled. The Summary view shows aggregate usage and tool activity, and Agent Flow Chart shows delegation. The underlying local session log is at `C:\Users\sansri\.copilot\session-state\2240c1d1-5c2e-440c-bff2-340e2feed0b6\events.jsonl`. Logs may contain prompts, source code, paths, and tool inputs and outputs; review them before sharing. See [VS Code's debug documentation](https://code.visualstudio.com/docs/agents/agent-troubleshooting/chat-debug-view).

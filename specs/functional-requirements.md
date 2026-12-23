@@ -4,7 +4,7 @@
 **Source:** [Original requirements](requirements.md); [architecture](solution-architecture.md); [design](solution-design.md).  
 **Terminology:** “Full duplex” means the model can listen while speaking and process the live camera input concurrently. The requested model accepts video input and produces audio/text; it does **not** imply generated or returned video.
 
-**Implementation slice:** The first local implementation contains one live-questions scenario and a fixed Bengaluru temperature tool. Additional scenarios, in-call switching and production web sign-in are deferred by the subsequent user request to establish the base experience first. Full baseline acceptance is not claimed.
+**Implementation slice:** The local implementation contains one live-questions scenario with a Frankfurter-backed exchange-rate tool. A synthetic spoken-question test verified the tool with Azure Live. Additional scenarios, in-call switching and production web sign-in are deferred. Full baseline acceptance is not claimed.
 
 ## 1. Purpose and scope
 
@@ -38,6 +38,7 @@ Provide a reusable browser-based showcase for multiple scenarios using an Azure 
 | FR-16 | On stop, navigate away, failure or switch, release local resources and attempt graceful session close; report incomplete finalization when final usage is unavailable. | End a session and confirm tracks, peer, event listeners and server task ownership are released; if `session.closed` does not arrive by timeout, show/log incomplete finalization rather than confirmed usage. |
 | FR-17 | Expose a documented scenario extension contract and validate scenario registration before use. | Add a second independent sample scenario by adding its manifest, prompts, tool handlers and tests; no edits to generic media/session/caption modules are required. |
 | FR-18 | Tell users they are interacting with AI, obtain required consent before media capture and before any recording/storage, and support user-controlled stopping. | Before capture, disclosure and controls are visible; no recording or persistent transcript is enabled by default, and revocation immediately stops the applicable local capture. |
+| FR-19 | The live-questions scenario shall expose `get_exchange_rate` with `base_currency` and `quote_currency` inputs, each an uppercase three-letter currency code. The trusted Node.js backend shall retrieve the latest available Frankfurter public v2 reference rate and return `base`, `quote`, `rate`, `date` and `source`. | For USD to INR, verify the server request targets Frankfurter's v2 rate endpoint and the result includes the requested pair, numeric rate, provider date and Frankfurter source. Reject invalid codes and report unsupported pairs or service failures explicitly without inventing a fallback rate. Clearly label rates as reference rates, not live executable trading rates. |
 
 ## 3. Scenarios and workflows
 
@@ -61,4 +62,4 @@ Provide a reusable browser-based showcase for multiple scenarios using an Azure 
 
 ## 5. Acceptance dependencies
 
-The base integration spike confirmed the resource's returned Azure OpenAI endpoint and existing `gpt-live-1.2`/`gpt-6-luna` deployments. Synthetic-media live checks confirmed microphone audio send, generated audio receive, H.264 video send, visual word recognition, the server function call and graceful finalization. These checks are not a production capacity, security or full baseline acceptance certification. See the [engineering log](engineering-log.md).
+The base integration spike confirmed the resource's returned Azure OpenAI endpoint and existing `gpt-live-1.2`/`gpt-6-luna` deployments. A later synthetic-media live check confirmed spoken-question delegation to the exchange-rate tool, outbound audio and H.264 video, inbound audio, assistant captions mentioning the currency, visual word recognition and graceful finalization. These checks are not a production capacity, security or full baseline acceptance certification. See the [engineering log](engineering-log.md).

@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 
-test("Azure WebRTC media and trusted Bengaluru function round trip", async ({
+test("Azure WebRTC media and trusted exchange-rate function round trip", async ({
   page,
 }) => {
-  await page.addInitScript((injectQuestion: boolean) => {
+  await page.addInitScript(() => {
     const peers: RTCPeerConnection[] = [];
     const capture = navigator.mediaDevices.getUserMedia.bind(
       navigator.mediaDevices,
@@ -59,38 +59,12 @@ test("Azure WebRTC media and trusted Bengaluru function round trip", async ({
           },
           { once: true },
         );
-        let asked = false;
-        channel.addEventListener("message", (event: MessageEvent<string>) => {
-          const value: unknown = JSON.parse(event.data);
-          if (
-            injectQuestion &&
-            !asked &&
-            typeof value === "object" &&
-            value !== null &&
-            "type" in value &&
-            value.type === "session.started"
-          ) {
-            asked = true;
-            // Ask the Live frontend to delegate, rather than bypassing it with a standalone backend request.
-            setTimeout(() => {
-              if (channel.readyState !== "open") return;
-              channel.send(
-                JSON.stringify({
-                  type: "session.instructions.append",
-                  delegation_id: null,
-                  content:
-                    "The caller asks: what is the temperature in Bengaluru? Delegate to the backend for its temperature tool now, then report the returned reading aloud.",
-                }),
-              );
-            }, 2000);
-          }
-        });
         return channel;
       }
     }
     Object.defineProperty(window, "RTCPeerConnection", { value: ObservedPeer });
     Object.defineProperty(window, "liveTestPeers", { value: peers });
-  }, !process.env.LIVE_AUDIO_FILE);
+  });
   await page.goto("/");
   await page.getByRole("button", { name: /Start conversation/ }).click();
   try {
@@ -108,9 +82,12 @@ test("Azure WebRTC media and trusted Bengaluru function round trip", async ({
       .click();
     await expect(page.locator("#camera-status")).toHaveText("Sharing camera");
     await expect(page.locator("#preview")).toBeVisible();
-    await expect(page.locator("#tool")).toContainText("21 degrees Celsius", {
-      timeout: 30000,
-    });
+    await expect(page.locator("#tool")).toContainText(
+      /1 USD = [\d.]+ INR.*Frankfurter reference rate/,
+      {
+        timeout: 60000,
+      },
+    );
     await expect
       .poll(
         async () =>
@@ -144,9 +121,15 @@ test("Azure WebRTC media and trusted Bengaluru function round trip", async ({
         { timeout: 30000 },
       )
       .toEqual(expect.arrayContaining(["out-audio", "out-video", "in-audio"]));
-    await expect(page.locator("#captions")).toContainText(/21|twenty.one/i, {
-      timeout: 20000,
-    });
+    await expect
+      .poll(
+        async () =>
+          (await page.locator(".caption.assistant").allTextContents()).join(
+            " ",
+          ),
+        { timeout: 20000 },
+      )
+      .toMatch(/\b(?:rupees?|INR)\b/i);
     await page.evaluate(() =>
       window.dispatchEvent(new Event("live-test-vision-question")),
     );
