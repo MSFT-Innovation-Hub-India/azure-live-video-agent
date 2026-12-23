@@ -36,7 +36,7 @@ flowchart LR
     API -->|Entra managed identity or developer identity| AAD[Microsoft Entra ID]
     API -->|HTTPS: create Live session with SDP| LIVE
     API -.->|Server-side WebSocket: control / tool events only| LIVE
-    LIVE -->|Responses delegation| RESP[Azure Responses deployment]
+    LIVE -->|Responses delegation| RESP["Azure OpenAI Responses model in Microsoft Foundry<br/>gpt-6-luna by default"]
     TOOLS --> EXT[Approved external systems]
 ```
 
@@ -68,9 +68,9 @@ flowchart LR
             ACR["Azure Container Registry<br/>Container image"]
             LOGS["Log Analytics<br/>Application logs"]
         end
-        subgraph FOUNDRY["Azure AI Foundry resource · Sweden Central"]
-            LIVE["GPT-Live<br/>gpt-live-1.2"]
-            RESP["Responses model<br/>gpt-6-luna"]
+        subgraph FOUNDRY["Microsoft Foundry · Azure OpenAI · Sweden Central"]
+            LIVE["Azure OpenAI GPT-Live<br/>gpt-live-1.2"]
+            RESP["Azure OpenAI Responses model<br/>gpt-6-luna"]
             LIVE -->|"Delegated reasoning"| RESP
         end
     end
@@ -97,7 +97,7 @@ sequenceDiagram
     participant Browser as TypeScript browser client
     participant API as Trusted Node.js backend
     participant Live as Azure GPT-Live
-    participant Responses as Azure Responses deployment
+    participant Responses as Azure OpenAI Responses model in Microsoft Foundry<br/>gpt-6-luna by default
     participant Tool as Scenario tool
     User->>Browser: Select scenario, start and grant microphone permission
     Browser->>Browser: Create peer, audio, send-only video transceiver and data channel, then gather ICE
