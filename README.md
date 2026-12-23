@@ -1,6 +1,10 @@
-# Live Studio: video + audio agent
+# Azure GPT-Live Voice and Video Agent with WebRTC
 
-A working local browser application for the first **Live questions** scenario:
+**Live Studio** is a browser-based multimodal AI voice agent built with
+**Azure GPT-Live**, **WebRTC**, **TypeScript** and **Node.js**. It combines
+real-time camera input, full-duplex speech and trusted server-side tool calling.
+
+The implemented **Live questions** scenario provides:
 
 - Microphone input, live camera input and spoken replies over **one WebRTC connection** to Azure GPT-Live.
 - Full-duplex conversation, independent camera sharing and microphone mute, a local preview, and streaming user/agent captions.

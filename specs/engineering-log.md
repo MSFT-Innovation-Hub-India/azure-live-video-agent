@@ -163,3 +163,18 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
   requests, backend reference-rate tools, expressive speech and a Hindi greeting.
   The preview uses YouTube's hosted thumbnail rather than copying camera imagery
   into the repository. This is a demo illustration, not new live-test evidence.
+
+### GitHub discoverability
+
+- 2026-12-23: Replaced the generic README heading and opening with a descriptive
+  Azure GPT-Live/WebRTC title and a concise explanation of the implemented
+  TypeScript/Node.js voice agent. Preserve the Live Studio name and existing demo,
+  onboarding and architecture links; do not imply generated video or production
+  readiness.
+- Repository metadata uses a concise capability-focused description, relevant
+  GitHub discovery topics and the public demo as the About website. Topics are
+  not release/version tags. These changes improve descriptive metadata and
+  navigation, not a guarantee of search ranking. GitHub renders the README;
+  HTML SEO meta tags, hidden keywords and keyword stuffing are not appropriate.
+  No Azure runtime, access controls, deployment or application behavior changes
+  are part of this publishing update.
