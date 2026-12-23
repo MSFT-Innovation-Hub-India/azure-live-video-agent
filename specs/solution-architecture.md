@@ -16,20 +16,33 @@
 
 ```mermaid
 flowchart LR
-    U[User] --> B[Browser application]
-    B -->|HTTPS: auth, scenarios, SDP offer / answer| API[Application backend]
+    subgraph CLIENT[User side]
+        U[User] --> B[Browser client: TypeScript]
+    end
+    NET((Internet))
+    subgraph SERVER[Custom application: server-side components]
+        API[Application backend: Node.js]
+        REG[Scenario registry and policy]
+        TOOLS[Scenario tool handlers]
+        OBS[Structured server logs]
+        API --> REG
+        API --> TOOLS
+        API --> OBS
+    end
+    B -->|HTTPS: scenarios, SDP offer / answer| NET
+    NET -->|HTTPS: scenarios, SDP offer / answer| API
+    B <-->|WebRTC: audio both ways, video to Azure, data events| NET
+    NET <-->|WebRTC media and data| LIVE[Azure OpenAI GPT-Live deployment]
     API -->|Entra managed identity or developer identity| AAD[Microsoft Entra ID]
-    API -->|HTTPS: create Live session with SDP| LIVE[Azure OpenAI GPT-Live deployment]
-    B <-->|WebRTC: mic audio, optional camera video, generated audio| LIVE
-    B <-->|WebRTC data channel: session and transcript events| LIVE
-    API -.->|Optional server-side WebSocket: control / tool events only| LIVE
-    API --> REG[Scenario registry and policy]
-    API --> TOOLS[Scenario tool handlers]
+    API -->|HTTPS: create Live session with SDP| LIVE
+    API -.->|Server-side WebSocket: control / tool events only| LIVE
+    LIVE -->|Responses delegation| RESP[Azure Responses deployment]
     TOOLS --> EXT[Approved external systems]
-    API --> OBS[Redacted metrics and traces]
 ```
 
-The optional **sideband WebSocket is not the primary media path**. It is a provider-documented server control/event channel, useful for trusted tool execution and monitoring; the media remains WebRTC. If a deployment policy prohibits *all* WebSockets, server-side event/tool authority needs an alternative provider-supported design and a feasibility spike; do not silently move media to WebSockets or trust browser-supplied tool events.
+The TypeScript browser client runs on the user's device, outside the trusted Node.js server-side boundary. For remote use, signaling and WebRTC travel over the internet; a local deployment can use localhost for browser-to-backend signaling. Azure and approved external systems remain outside the application.
+
+The **sideband WebSocket is not the primary media path**. It is a provider-documented server control/event channel, used by the current implementation for tool execution and monitoring; the media remains WebRTC. If a deployment policy prohibits *all* WebSockets, server-side event/tool authority needs an alternative provider-supported design and a feasibility spike; do not silently move media to WebSockets or trust browser-supplied tool events.
 
 | Boundary | Generic responsibility | Scenario-owned responsibility |
 |---|---|---|
@@ -38,37 +51,94 @@ The optional **sideband WebSocket is not the primary media path**. It is a provi
 | Azure | Entra-authenticated Live deployment and optional Responses deployment | Deployment selections approved for a scenario |
 | Integrations | Common authorization/timeout/idempotency abstractions | Specific adapters, domain validation, read/write semantics |
 
+### Azure deployment
+
+This view shows the application's deployed Azure resources, based on read-only configuration checks on 2026-12-23. The two resource groups contain other, unrelated resources that are intentionally omitted.
+
+```mermaid
+flowchart LR
+    subgraph CLIENT["User device"]
+        BROWSER["User and browser<br/>TypeScript client"]
+    end
+    NET(("Internet"))
+    subgraph AZURE["Microsoft Azure"]
+        subgraph RGAPP["Container Apps · South India"]
+            APP["videoagent-live<br/>HTTPS ingress with IP allow rule<br/>Node.js backend and scenario tool"]
+            IDENTITY["User-assigned managed identity"]
+            ACR["Azure Container Registry<br/>Container image"]
+            LOGS["Log Analytics<br/>Application logs"]
+        end
+        subgraph FOUNDRY["Azure AI Foundry resource · Sweden Central"]
+            LIVE["GPT-Live<br/>gpt-live-1.2"]
+            RESP["Responses model<br/>gpt-6-luna"]
+            LIVE -->|"Delegated reasoning"| RESP
+        end
+    end
+    BROWSER <-->|"HTTPS and WebRTC"| NET
+    NET <-->|"HTTPS: app and session setup"| APP
+    NET <-->|"Direct WebRTC: audio, video input and events"| LIVE
+    APP <-->|"HTTPS session setup and WebSocket control sideband"| LIVE
+    APP -.->|"Uses identity"| IDENTITY
+    ACR -->|"Image pull"| APP
+    APP -->|"Structured stdout logs"| LOGS
+```
+
+The browser exchanges signaling and status with the app over HTTPS, but its WebRTC audio and video connect directly to GPT-Live, not through the container. GPT-Live manages the Responses delegation; the Node.js backend executes the scenario tool and returns its result over the control sideband. The temperature tool uses a fixed local demo value, not an external weather service.
+
+The app and its environment, registry, identity and Log Analytics workspace are in resource group `pcdotai-agent`; the Foundry resource `ai-foundry-common-ihub` is in `rg-foundry-common`. The app uses `id-videoagent-live` with Entra ID for model access (`Cognitive Services OpenAI User`) and registry image pulls (`AcrPull`). The environment routes application logs to Log Analytics; this does not add the metrics or distributed tracing described as future work below.
+
+The deployed ingress currently has an IP allow rule and the app has no user sign-in. These are point-in-time settings, not an identity-based access control: the template's default empty `allowedIpRanges` permits public access and a redeployment can overwrite portal rules. See [Container Apps](../README.md#container-apps).
+
 ## 3. Runtime flow
 
 ```mermaid
 sequenceDiagram
     actor User
-    participant Browser
-    participant API as Trusted backend
+    participant Browser as TypeScript browser client
+    participant API as Trusted Node.js backend
     participant Live as Azure GPT-Live
+    participant Responses as Azure Responses deployment
     participant Tool as Scenario tool
     User->>Browser: Select scenario, start and grant microphone permission
     Browser->>Browser: Create peer, audio, send-only video transceiver and data channel, then gather ICE
     Browser->>API: HTTPS offer + selected scenario
-    API->>API: Authenticate, authorize, validate scenario/config
-    API->>Live: Entra-authenticated session creation + SDP offer
+    API->>API: Validate scenario and session request
+    API->>Live: Entra-authenticated session creation with SDP and Responses configuration
     Live-->>API: Session ID + SDP answer
+    API->>Live: Attach authenticated control sideband
     API-->>Browser: Answer + application correlation ID
-    Browser->>Live: Apply answer and establish WebRTC
+    Browser->>Browser: Apply SDP answer
+    Browser->>Live: Establish WebRTC media and data channel
     Live-->>Browser: session.started, transcript deltas and audio track
     User->>Browser: Opt in to camera sharing
     Browser->>Live: Attach video track on negotiated sender
-    Live-->>API: Delegation/tool event via optional sideband
-    API->>Tool: Validate + authorize + execute approved call
+    User->>Browser: Ask a question requiring delegated work
+    Browser->>Live: Send microphone audio over WebRTC
+    Live->>Responses: Delegate reasoning with configured tools
+    Responses-->>Live: Function call request
+    Live-->>API: Wrapped function call event via sideband
+    API->>Tool: Validate and execute allowlisted scenario tool
     Tool-->>API: Result or explicit error
-    API-->>Live: Send correlated result / update
+    API->>Live: Send function output with call ID and response.create
+    Live->>Responses: Continue delegated response
+    Responses-->>Live: Delegated response output
     Live-->>Browser: Audio and incremental spoken captions
-    User->>Browser: End or switch
-    Browser->>Live: Close session and wait bounded time for session.closed
-    Browser->>Browser: Stop tracks, close peer, clear state
+    User->>Browser: End session
+    Browser->>Browser: Stop capture immediately
+    Browser->>API: Request session close
+    API->>Live: Send session.close over sideband
+    alt Azure confirms closure
+        Live-->>API: session.closed with final usage
+        API-->>Browser: Confirmed final status
+    else Close times out
+        API-->>Browser: Unconfirmed final status
+    end
+    Browser->>Browser: Close peer and clear state
 ```
 
-The diagram is logical: choose a single trusted event consumer/command owner and handle any browser/server duplication. Validate the sideband and tool continuation flow for the selected Azure deployment before implementation. Attachments do not mean the backend receives media.
+The Responses deployment is configured server-side; the checked-in default is `gpt-6-luna` and can be overridden. GPT-Live manages the Responses delegation; Node.js does not issue a separate Responses request for this flow. Function-call events are wrapped by GPT-Live and handled by the backend, which sends the output and continuation through the sideband. The diagram shows one successful tool call; delegation is conditional, and listening, speaking and video input can continue during delegated work. The sideband carries control/events, not media.
+
+The local demo does not authenticate individual users or implement the proposed scenario-switching and production authorization policies. Browser/server event duplication, provider command permissions and authorization for sensitive tools remain production validation gates.
 
 ## 4. Security and data boundaries
 
@@ -82,7 +152,25 @@ The diagram is logical: choose a single trusted event consumer/command owner and
 
 Deploy browser assets and the stateless session/API tier using an approved hosting platform; select actual services and topology after latency, network, security and cost validation. Instances can scale horizontally, but active sideband sockets and in-flight work have an owner; route or persist minimal state appropriately and define owner-loss cleanup. Azure deployment availability, quota, regional networking, model and Responses compatibility remain explicit release prerequisites.
 
-Observe connection outcomes, time-to-ready, caption lag, interruption quality, tool latency/errors, active sessions, network failures, final usage and cost. Never treat a completed backend task as proof the user heard its result. Separate playback, transcription and task status.
+### Implemented observability
+
+The Node.js server writes selected structured JSON events to standard output using [`log()`](../src/server/errors.ts). These are application logs, not a separate metrics or distributed tracing system:
+
+| Event | Information logged |
+|---|---|
+| `server_ready` | Bind host, port and configured Live deployment. |
+| `session_created` | Application session ID, scenario ID and server-side creation duration in milliseconds, including the Azure session and sideband setup. This is not browser time-to-ready. |
+| `session_closed` | Application session ID and whether Azure confirmed closure. |
+| `tool_completed` | Session ID, scenario ID, tool name and execution duration in milliseconds. |
+| `tool_failed` | Session ID, scenario ID and execution duration. |
+| `request_failed` | Application error code and HTTP status. |
+| Azure and control errors | Event names and limited diagnostic fields, such as error kind, provider error code, HTTP status or parameter. |
+
+The UI separately displays tool progress and, when available, Azure's final session usage in seconds. If closure is not confirmed, it reports final usage as unconfirmed rather than zero. These notices are not a billing report.
+
+The application selects fields rather than logging raw media, transcripts, SDP, tokens, or tool arguments and results in these events. **There is no general-purpose redaction engine**: some provider-supplied error code and parameter strings are logged with length limits, not comprehensive content sanitization. Review log access, collection and retention in the hosting environment; platform log collection is separate from application instrumentation.
+
+There is no dedicated metrics exporter, distributed tracing, tracing spans, alerting or cost dashboard implemented in this code. In particular, it does not measure caption lag, interruption quality, browser time-to-ready, active-session metrics or aggregate costs. Comprehensive telemetry and the [NFR observability targets](non-functional-requirements.md) remain proposed. Never treat a completed backend task as proof the user heard its result.
 
 ## 6. Decisions and alternatives
 
