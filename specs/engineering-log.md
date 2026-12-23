@@ -113,3 +113,8 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
 ### Clone-to-first-run onboarding
 
 - 2026-12-23: Expanded README's local quickstart from cloning and dependency installation through root `.env` configuration, Azure CLI sign-in and the first conversation. Verified against npm launch scripts, the configuration loader and credential selection: both local launch commands read `.env`, inherited environment values take precedence, and `AZURE_CLIENT_ID` selects managed identity rather than the normal local developer credential path. Distinguished runtime settings from deployment-only configuration and startup from actual inference verification. Documentation only; no Azure changes or live sessions.
+
+### End-to-end code walkthrough
+
+- 2026-12-23: Added `docs/code-walkthrough.md`, linked from README and the workspace guide. Traced configuration consumers, browser-created SDP offer/Azure answer, direct WebRTC media, native transcript-to-caption handling, trusted sideband tools and explicit Responses continuation back to Live speech. Azure documentation confirms that client delegation means application-owned orchestration, not necessarily browser execution, and that WebRTC audio is media rather than JSON audio events.
+- Kept provider limitations explicit: the app omits the previously rejected eagerness field; Azure's reviewed reference documents `marin` but no complete voice enumeration. Upstream GPT-Live voice examples are labeled as not Azure-validated. The walkthrough distinguishes provider-managed reasoning from Node-owned functions and does not imply a separate application `/responses` request or a complete event/usage dashboard. Documentation only; no application settings, Azure resources or live sessions changed.

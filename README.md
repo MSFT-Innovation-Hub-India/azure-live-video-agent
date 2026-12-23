@@ -12,6 +12,7 @@ A working local browser application for the first **Live questions** scenario:
 - [Clone, configure and run locally](#run-locally)
 - [Container Apps](#container-apps) and [Azure CLI deployment runbook](docs/deployment.md)
 - [How it works](#how-it-works)
+- [End-to-end code walkthrough](docs/code-walkthrough.md)
 - [Configuration and extension](#configuration-and-extension)
 - [Workspace guide: files, tooling and their purposes](docs/workspace-guide.md)
 - [Verification](#verification)
@@ -172,6 +173,10 @@ required. Verify the new revision is healthy and ingress/identity settings are
 unchanged; do not reapply the Bicep template merely to update code.
 
 ## How it works
+
+For a source-linked tour of configuration, signaling, media, captions,
+delegation/tools and session cleanup, see the
+[end-to-end code walkthrough](docs/code-walkthrough.md).
 
 The browser offers audio, a send-only H.264 video transceiver and a data channel. The Node backend obtains an Entra token and exchanges SDP with Azure's `/openai/v1/live/sessions`. The browser then streams media directly to Azure. An authenticated backend **WebSocket sideband carries control/tool events only**; primary media is never relayed over WebSockets.
 

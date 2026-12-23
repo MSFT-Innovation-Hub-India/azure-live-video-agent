@@ -105,6 +105,7 @@ requested. The script runs `az acr build`, resolves the image digest, then uses
 | File / folder | Purpose |
 |---|---|
 | [README](../README.md) | Entry point, local startup, configuration, commands and troubleshooting. |
+| [Code walkthrough](code-walkthrough.md) | End-to-end source-linked flow: configuration/authentication, WebRTC, media/captions, delegation/tools, events and cleanup. |
 | [Deployment runbook](deployment.md) | Existing Azure targets, safe image-only CLI updates and post-deployment checks. |
 | [Engineering and testing guide](engineering-and-testing.md) | Local/deployed test workflows, synthetic media, automation boundaries, Copilot instruction loop and subagent coordination. |
 | `specs\functional-requirements.md` / `non-functional-requirements.md` | Required behavior and proposed quality/production targets; not proof that every target is implemented. |
