@@ -15,6 +15,8 @@ A working local browser application for the first **Live questions** scenario:
 - [Configuration and extension](#configuration-and-extension)
 - [Workspace guide: files, tooling and their purposes](docs/workspace-guide.md)
 - [Verification](#verification)
+- [Engineering workflow and testing automation](docs/engineering-and-testing.md)
+- [Post-v1 Copilot orchestration evidence](specs/development-usage-post-v1.md)
 - [Boundaries and troubleshooting](#boundaries-and-troubleshooting)
 
 ## Run locally
@@ -103,6 +105,10 @@ Playwright tests, TypeScript/Vite configurations, generated folders and what
 actually runs in the deployed container.
 
 ## Verification
+
+See [engineering workflow and testing automation](docs/engineering-and-testing.md)
+for the test layers, synthetic WAV/camera inputs, local versus deployed Azure
+verification, safeguards and Copilot/subagent engineering practices.
 
 ```powershell
 npm run build

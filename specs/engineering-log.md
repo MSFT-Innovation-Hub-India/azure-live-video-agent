@@ -2,6 +2,11 @@
 
 This log records verified documentation findings and open risks, not claims that the application has been built or tested. Update it when an investigation produces reusable evidence or a decision; do not include credentials, transcripts, SDP, raw media or personal data.
 
+For the current implemented automation and runnable workflows, see the
+[engineering and testing guide](../docs/engineering-and-testing.md). Entries
+below preserve the chronology of decisions and verification; early open items
+must be read alongside later resolutions.
+
 | Date | Finding / issue | Decision or next check | Evidence |
 |---|---|---|---|
 | 2026-12-22 | Source says “duplex video” but model details list video input and audio/text output. | Specify live video input concurrently with full-duplex audio, not generated video. | [Model details](https://developers.openai.com/api/docs/models/gpt-live-1.2) |
@@ -91,3 +96,16 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
 ### Managed identity design clarification
 
 - 2026-12-23: Documented that user-assigned identity is a deployment choice, not an application requirement. The current backend selects it using `AZURE_CLIENT_ID`; without that variable, its `DefaultAzureCredential` path can use a configured system-assigned identity. Either option requires appropriate RBAC and registry configuration. Evidence: credential selection in `src/server/azure-live.ts` and the current user-assigned wiring in `infra/container-app.bicep`. Documentation only; no code, identity, role or Azure configuration was changed.
+
+### Engineering automation inventory
+
+- 2026-12-23: Added [engineering workflow and testing automation](../docs/engineering-and-testing.md), linked from README and the workspace guide. It documents the test layers, synthetic WAV microphone and canvas camera inputs, local/deployed Azure test procedures, private configuration, guarded image deployment and limits of each check. Fixture inspection confirmed mono 16-bit PCM at 16 kHz, about 38 seconds including roughly 30 seconds of initial silence; the test reuses the file rather than generating speech on each run.
+- Recorded how the Copilot instruction files guide the inspect/change/verify/refine/document loop, how later scoped subagent work was coordinated and integrated, and how the historical Fusion v1 record differs from later delegation. Distinguished these assistant practices from executable repository tooling: no checked-in CI/scheduler, autonomous development daemon or persistent subagent orchestrator is implemented.
+- Evidence was reviewed against npm scripts, Playwright/Vitest configuration and test sources, the deployment script and the historical development-usage record. Documentation only; no new model calls, test-suite execution, deployment or application behavior change was required.
+
+### Post-v1 orchestration evidence review
+
+- 2026-12-23: Reviewed three local Copilot session event logs after the delegation-instruction edit. Added [post-v1 engineering evidence](development-usage-post-v1.md) with an explicit UTC window and sanitized event-derived counts: three background subagent launches, five result reads and four same-task follow-up messages. Cases cover hosted-runtime corrections, documentation parallel to scenario implementation, and deployment-script review/regressions. Preserved the original v1 snapshot rather than retroactively attributing later delegation to it.
+- The continued original conversation contains 39 Fusion completion records in that window, all `pattern: single`; the two later logs have no Fusion completion records. Documented that visibility limit and the distinction between configured/first-dispatched models, coding-agent delegation and application Responses delegation. No combined token/cost or speedup claim is justified by these records.
+- Correlated assignments, lifecycle events, follow-ups and returned handoffs with the existing engineering evidence. Raw logs, private identifiers and reasoning traces were not copied into the repository. This was a documentation-only retrospective; historical check/deployment results are labeled as such, with no new application tests, deployment or live inference run.
+- Condensed the reader-facing record to the observed engineering loop and key takeaways, replacing detailed case timelines and accounting tables while retaining its evidence window and limitations.

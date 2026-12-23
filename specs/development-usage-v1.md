@@ -23,4 +23,9 @@ The original request asked for an iterative “Agentic Loop,” but did not expl
 
 ## Evidence and access
 
+For observed work after the subagent instructions were added, see
+[post-v1 Copilot engineering evidence](development-usage-post-v1.md). That
+follow-on record has its own time window and accounting limitations; its
+subagent activity does not change the no-subagent finding for this v1 snapshot.
+
 The record was derived from the local Copilot session log for the **Video agent specifications** session on 2026-12-22. Its completed Fusion records report the model and call/token totals for each development request; the summarization event reports its usage separately. Tool-call starts and subagent events were counted for the two requests. These figures are a historical snapshot, not an automatically updated usage dashboard.

@@ -53,6 +53,11 @@ code; the separate TypeScript check catches type errors.
 
 **Vite builds the frontend; Vitest tests code; Playwright tests browser behavior.**
 
+For runnable testing workflows and how the WAV/camera fixtures exercise real
+Azure sessions, see [engineering workflow and testing automation](engineering-and-testing.md).
+That guide also distinguishes implemented safeguards from Copilot instructions
+and describes how coding subagents were used.
+
 | File / folder | Purpose | Command / Azure usage |
 |---|---|---|
 | `vitest.config.ts` | Selects `tests\**\*.test.ts` for unit/server tests without launching a browser. | `npm test`; no real Azure model calls. |
@@ -101,6 +106,7 @@ requested. The script runs `az acr build`, resolves the image digest, then uses
 |---|---|
 | [README](../README.md) | Entry point, local startup, configuration, commands and troubleshooting. |
 | [Deployment runbook](deployment.md) | Existing Azure targets, safe image-only CLI updates and post-deployment checks. |
+| [Engineering and testing guide](engineering-and-testing.md) | Local/deployed test workflows, synthetic media, automation boundaries, Copilot instruction loop and subagent coordination. |
 | `specs\functional-requirements.md` / `non-functional-requirements.md` | Required behavior and proposed quality/production targets; not proof that every target is implemented. |
 | `specs\solution-design.md` / `solution-architecture.md` | Design, component boundaries and diagrams, including Azure deployment and delegation. |
 | `specs\engineering-log.md` | Sanitized findings, decisions, deployment evidence and known pitfalls. |
