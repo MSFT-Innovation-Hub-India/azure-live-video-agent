@@ -6,7 +6,9 @@ import { Sessions } from "../src/server/sessions.ts";
 import type { LiveConnection } from "../src/server/azure-live.ts";
 
 describe("loopback session API", () => {
-  const config = loadConfig({});
+  const config = loadConfig({
+    AZURE_OPENAI_ENDPOINT: "https://example-resource.openai.azure.com",
+  });
   const host = `127.0.0.1:${config.port}`;
   let sessions: Sessions;
   let app: ReturnType<typeof createApp>;
@@ -67,6 +69,7 @@ describe("loopback session API", () => {
 
   it("supports an explicitly configured hosted HTTPS origin", async () => {
     const hostedConfig = loadConfig({
+      AZURE_OPENAI_ENDPOINT: "https://example-resource.openai.azure.com",
       HOST: "0.0.0.0",
       PORT: "8080",
       ALLOWED_HOSTS: "app.example",
@@ -102,6 +105,7 @@ describe("loopback session API", () => {
   it("does not permit an implicit hosted bind without a trusted origin", () => {
     expect(() =>
       loadConfig({
+        AZURE_OPENAI_ENDPOINT: "https://example-resource.openai.azure.com",
         HOST: "0.0.0.0",
       }),
     ).toThrow(/explicit ALLOWED_ORIGINS/);
@@ -110,6 +114,7 @@ describe("loopback session API", () => {
   it("rejects nonloopback binds with HTTP or loopback-only origins", () => {
     expect(() =>
       loadConfig({
+        AZURE_OPENAI_ENDPOINT: "https://example-resource.openai.azure.com",
         HOST: "0.0.0.0",
         ALLOWED_ORIGINS: "http://localhost:3000",
       }),
@@ -118,6 +123,7 @@ describe("loopback session API", () => {
 
   it("rejects cross-host requests even when both Host and Origin are allowlisted", async () => {
     const hostedConfig = loadConfig({
+      AZURE_OPENAI_ENDPOINT: "https://example-resource.openai.azure.com",
       HOST: "0.0.0.0",
       ALLOWED_HOSTS: "app.example,other.example",
       ALLOWED_ORIGINS: "https://app.example,https://other.example",
@@ -130,5 +136,22 @@ describe("loopback session API", () => {
       .set("Origin", "https://app.example")
       .send({})
       .expect(403);
+  });
+
+  it("requires an explicit Azure endpoint rather than a checked-in environment default", () => {
+    expect(() => loadConfig({})).toThrow(/AZURE_OPENAI_ENDPOINT is required/);
+    expect(() => loadConfig({ AZURE_OPENAI_ENDPOINT: "   " })).toThrow(
+      /AZURE_OPENAI_ENDPOINT is required/,
+    );
+    expect(config.endpoint).toBe("https://example-resource.openai.azure.com");
+  });
+
+  it.each([
+    "https://<your-resource>.openai.azure.com",
+    "http://example-resource.openai.azure.com",
+    "https://example-resource.openai.azure.com/path",
+    "https://example-resource.openai.azure.com.attacker.example",
+  ])("rejects an invalid or unresolved endpoint: %s", (endpoint) => {
+    expect(() => loadConfig({ AZURE_OPENAI_ENDPOINT: endpoint })).toThrow();
   });
 });

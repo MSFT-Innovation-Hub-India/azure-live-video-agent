@@ -53,7 +53,7 @@ The **sideband WebSocket is not the primary media path**. It is a provider-docum
 
 ### Azure deployment
 
-This view shows the application's Azure resources and deployed Frankfurter integration, verified on 2026-12-23. The two resource groups contain other, unrelated resources that are intentionally omitted.
+This view shows the Azure resource roles and deployed Frankfurter integration, verified on 2026-12-23. Environment-specific resource names, hostnames, IDs and region selections are intentionally omitted; target values are kept in ignored local configuration. Unrelated shared resources are also omitted.
 
 ```mermaid
 flowchart LR
@@ -62,13 +62,13 @@ flowchart LR
     end
     NET(("Internet"))
     subgraph AZURE["Microsoft Azure"]
-        subgraph RGAPP["Container Apps · South India"]
-            APP["videoagent-live<br/>HTTPS ingress with IP allow rule<br/>Node.js backend"]
+        subgraph RGAPP["Application resource group"]
+            APP["Azure Container App<br/>HTTPS ingress with IP allow rule<br/>Node.js backend"]
             IDENTITY["User-assigned managed identity"]
             ACR["Azure Container Registry<br/>Container image"]
             LOGS["Log Analytics<br/>Application logs"]
         end
-        subgraph FOUNDRY["Microsoft Foundry · Azure OpenAI · Sweden Central"]
+        subgraph FOUNDRY["AI resource group · Microsoft Foundry · Azure OpenAI"]
             LIVE["Azure OpenAI GPT-Live<br/>gpt-live-1.2"]
             RESP["Azure OpenAI Responses model<br/>gpt-6-luna"]
             LIVE -->|"Delegated reasoning"| RESP
@@ -87,9 +87,9 @@ flowchart LR
 
 The browser exchanges signaling and status with the app over HTTPS, but its WebRTC audio and video connect directly to GPT-Live, not through the container. GPT-Live manages the Responses delegation; the Node.js backend executes the scenario tool and returns its result over the control sideband. The exchange-rate lookup is a separate backend HTTPS request to Frankfurter; it does not change the WebRTC media or trusted sideband tool path.
 
-The deployed tool calls Frankfurter's public v2 API from the trusted Node.js backend over HTTPS. For `get_exchange_rate`, the backend validates uppercase three-letter `base_currency` and `quote_currency` values and returns `base`, `quote`, `rate`, `date` and `source`. These are latest available reference rates, not live executable trading rates. The public service is keyless and has no uptime guarantee. Revision `videoagent-live--0000003` is healthy and receives all traffic; a synthetic-media test against its Azure URL verified the tool round trip, audio both ways, video input and visual word recognition.
+The deployed tool calls Frankfurter's public v2 API from the trusted Node.js backend over HTTPS. For `get_exchange_rate`, the backend validates uppercase three-letter `base_currency` and `quote_currency` values and returns `base`, `quote`, `rate`, `date` and `source`. These are latest available reference rates, not live executable trading rates. The public service is keyless and has no uptime guarantee. At the deployment check, the new revision was healthy and received all traffic; a synthetic-media test against its Azure URL verified the tool round trip, audio both ways, video input and visual word recognition.
 
-The app and its environment, registry, identity and Log Analytics workspace are in resource group `pcdotai-agent`; the Foundry resource `ai-foundry-common-ihub` is in `rg-foundry-common`. The app uses `id-videoagent-live` with Entra ID for model access (`Cognitive Services OpenAI User`) and registry image pulls (`AcrPull`). The environment routes application logs to Log Analytics; this does not add the metrics or distributed tracing described as future work below.
+The app and its environment, registry, identity and Log Analytics workspace share an application resource group; the Foundry resource is in a separate AI resource group. The app uses a user-assigned managed identity with Entra ID for model access (`Cognitive Services OpenAI User`) and registry image pulls (`AcrPull`). The environment routes application logs to Log Analytics; this does not add the metrics or distributed tracing described as future work below.
 
 The deployed ingress currently has an IP allow rule and the app has no user sign-in. These are point-in-time settings, not an identity-based access control: the template's default empty `allowedIpRanges` permits public access and a redeployment can overwrite portal rules. See [Container Apps](../README.md#container-apps).
 
@@ -149,7 +149,7 @@ The local demo does not authenticate individual users or implement the proposed 
 
 ## 4. Security and data boundaries
 
-- The supplied `https://ai-foundry-common-ihub.services.ai.azure.com` is a resource-style address to verify, not a verified project path or guaranteed Live base URL. Resolve the actual Azure OpenAI resource endpoint and deployment name from configuration/discovery; do not derive one hostname from another.
+- A resource-style address such as `https://<resource>.services.ai.azure.com` is not a verified project path or guaranteed Live base URL. Resolve the actual Azure OpenAI resource endpoint and deployment name from configuration/discovery; do not derive one hostname from another. Store real endpoints in ignored `.env` or Azure environment settings, not tracked files.
 - The [Azure GPT-Live WebRTC guide](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/gpt-live-webrtc) describes a trusted backend sending `POST /openai/v1/live/sessions` with Entra credentials and an SDP offer; `session.model` is the **deployment name**, which can differ from `gpt-live-1.2`. Its GPT-Live flow does not support ephemeral client keys. The generic Realtime API's ephemeral-token examples are not interchangeable with GPT-Live.
 - Browser authentication to the application is separate from application authentication to Azure. Authorize the selected scenario and validate SDP size, origin and request rate server-side. The SDP answer and session ID are sensitive operational data; use `Cache-Control: no-store`, no raw logs and per-session ownership.
 - Scenario manifests are trusted, reviewed application configuration, never arbitrary browser-supplied prompts, tool definitions or endpoints. Treat transcript, video, tool output and user input as untrusted; enforce tool authorization independently of model output.

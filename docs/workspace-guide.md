@@ -60,6 +60,7 @@ code; the separate TypeScript check catches type errors.
 | `tests\sessions.test.ts` | Session lifecycle, tool coordination and finalization behavior. | Vitest. |
 | `tests\tools.test.ts` | Tool validation and exchange-rate success/failure paths using simulated provider responses. | Vitest. |
 | `tests\transcripts.test.ts` | Streaming caption behavior. | Vitest. |
+| `tests\deployment.test.ts` | Local deployment-file validation and mocked Azure CLI image-only deployment, failure and drift checks. | Vitest; no Azure changes or charges. Requires PowerShell 7; explicitly skipped with a diagnostic if unavailable. |
 | `playwright.config.ts` | Starts a local app on port 4173; configures Chromium-based browser tests, permissions and synthetic media. Uses installed Edge on Windows by default. | `npm run test:browser`. |
 | `tests\browser\experience.spec.ts` | Exercises UI/session behavior with mocked WebRTC/provider interactions. | Browser tests; no real Azure model calls. |
 | `playwright.live.config.ts` | Extends the browser configuration for a local app on port 4174, longer timeouts and synthetic spoken microphone input. | `npm run test:live`; real Azure usage. |
@@ -79,16 +80,20 @@ it does not automatically test the deployed Container App.
 |---|---|
 | `package.json` | Dependency declarations, Node version requirement and commands such as dev, build, start, format and test. Separates production dependencies from development/test tools. |
 | `package-lock.json` | Records resolved dependency versions for repeatable installation with `npm ci`. Keep it in source control. |
-| `config\communication.json` | Server-side Azure endpoint/deployments, voice, timeouts and concurrency configuration. No API keys. |
-| `.env.example` | Documents environment overrides; copy to a local `.env` if needed. Never commit credentials. |
+| `config\communication.json` | Portable deployment-name defaults, voice, timeouts and concurrency configuration. No actual Azure resource endpoint or API keys. |
+| `.env.example` / `.env` | Committed placeholder runtime template / ignored local runtime settings. `AZURE_OPENAI_ENDPOINT` is required; never commit actual identifiers or credentials. |
+| `.env.deploy.example` / `.env.deploy.local` | Committed placeholder deployment template / ignored local Azure target values. Keep deployment targeting separate from runtime settings. |
+| `scripts\deploy.ps1` | Validates the local deployment file and runs the image-only Azure CLI route, preserving non-image app settings. `npm run deploy:check` validates without Azure calls; `npm run deploy` deploys when authorized. |
 | `.vscode\launch.json` | VS Code F5 configuration for launching/debugging the local Node application. |
 | `Dockerfile` | Multi-stage build: installs build tools and compiles the app, then packages compiled output, communication config and production dependencies in a non-root Node runtime. |
 | `.dockerignore` | Allowlists required container-build inputs; excludes tests, local environment files and unrelated workspace content from upload. |
 | `.gitignore` | Excludes dependencies, generated builds, local environment files and test outputs from Git. |
-| `infra\container-app.bicep` | Infrastructure template for the Container App. Not used for routine image-only redeployments; its default empty allowlist can overwrite existing ingress restrictions. |
+| `infra\container-app.bicep` | Parameterized infrastructure template for the Container App, including explicit resource name and runtime endpoint inputs. Not used for routine image-only redeployments; its default empty allowlist can overwrite existing ingress restrictions. |
 
-Deploy using the [Azure CLI runbook](deployment.md): `az acr build`, resolve the
-image digest, then `az containerapp update --image`. No azd or `azure.yaml` is needed.
+Deploy using the [Azure CLI runbook](deployment.md): populate ignored
+`.env.deploy.local`, run `npm run deploy:check`, then `npm run deploy` when
+requested. The script runs `az acr build`, resolves the image digest, then uses
+`az containerapp update --image`. No azd or `azure.yaml` is needed.
 
 ## Documentation and coding-assistant instructions
 

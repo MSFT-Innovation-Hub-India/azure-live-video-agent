@@ -18,7 +18,9 @@ export function fixture() {
       lost = onLost;
     },
   };
-  const config = loadConfig({});
+  const config = loadConfig({
+    AZURE_OPENAI_ENDPOINT: "https://example-resource.openai.azure.com",
+  });
   const sessions = new Sessions(
     { create: vi.fn(async () => connection) },
     config,

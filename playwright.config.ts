@@ -24,7 +24,10 @@ export default defineConfig({
     command: "npm run dev",
     url: "http://127.0.0.1:4173",
     reuseExistingServer: false,
-    env: { PORT: "4173" },
+    env: {
+      PORT: "4173",
+      AZURE_OPENAI_ENDPOINT: "https://example-resource.openai.azure.com",
+    },
     timeout: 30000,
   },
 });

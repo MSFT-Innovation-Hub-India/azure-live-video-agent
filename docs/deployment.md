@@ -5,21 +5,60 @@ Routine redeployment builds and replaces the application image in existing Azure
 resources. It does not need `azure.yaml`, azd initialization, an azd deployment
 plan or infrastructure provisioning. Deployment still requires a user request.
 
-## Existing target
+## Environment-specific configuration
 
-These are the verified targets as of 2026-12-23. Recheck them before deployment;
-do not create replacements or silently change subscription.
+Commit templates, not real Azure resource identifiers. Subscription/resource
+names and endpoints are not credentials, but can reveal environment topology.
+Keep them out of public examples, diagrams, engineering logs and source defaults.
+Public model names such as `gpt-live-1.2` are not environment identifiers.
 
-| Setting | Existing value |
+```powershell
+if (-not (Test-Path .env.deploy.local)) { Copy-Item .env.deploy.example .env.deploy.local }
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Do not overwrite existing local files. Fill in the placeholders for your own
+environment. `.env.deploy.local` and `.env` are Git-ignored and excluded from the
+Docker build context. These files are local configuration, not encrypted storage;
+protect their filesystem access and do not attach them to issues or logs.
+
+| File / setting | Purpose |
 |---|---|
-| Subscription ID | `bc2e2415-164d-45a5-9a4a-29d9264a343e` |
-| Resource group | `pcdotai-agent` |
-| Container App / container | `videoagent-live` |
-| Container Apps environment | `pcdotai-agent` in South India |
-| Container registry | `pcdotaiagentd10b5a` |
-| Image repository | `videoagent-live` |
-| User-assigned managed identity | `id-videoagent-live` |
-| Application | https://videoagent-live.whitemoss-1ee70859.southindia.azurecontainerapps.io |
+| `.env.deploy.example` | Committed deployment template containing placeholders only. |
+| `.env.deploy.local` | Local deployment target, read by `scripts\deploy.ps1`. |
+| `AZURE_SUBSCRIPTION_ID` | Explicit subscription GUID for every Azure CLI call. |
+| `AZURE_RESOURCE_GROUP` | Existing Container App's resource group. |
+| `AZURE_CONTAINER_APP` / `AZURE_CONTAINER_NAME` | Existing app and container to update. |
+| `AZURE_CONTAINER_REGISTRY` | Existing ACR name; its login server is discovered from Azure, not constructed. |
+| `AZURE_IMAGE_REPOSITORY` | Repository within that registry. |
+| `.env.example` / `.env` | Committed runtime template / ignored local runtime configuration. |
+| `AZURE_OPENAI_ENDPOINT` | Required runtime resource endpoint, discovered from your Azure resource. |
+
+The deployment file accepts simple `KEY=value` lines, blank lines and comments,
+with optional matching single/double quotes around values. It is parsed as data,
+never executed as PowerShell. No variable expansion, shell commands, unknown or
+duplicate keys are permitted; unresolved placeholders are rejected.
+
+The app's hosted URL, identity and current image/settings are discovered from the
+configured existing app. Azure CLI still authenticates using `az login`; no API
+keys, passwords or tokens belong in either local file. In CI, supply these
+non-secret target values from environment-scoped pipeline variables and generate
+the ignored deployment file for the job. Use workload identity/OIDC for Azure
+authentication rather than storing credentials in a dotenv file.
+
+### Runtime endpoint migration
+
+`config\communication.json` contains portable settings only. The runtime now
+requires `AZURE_OPENAI_ENDPOINT` from local `.env` or the Container App environment;
+it has no checked-in resource endpoint fallback. Model deployment names can also
+be overridden using `AZURE_LIVE_DEPLOYMENT` and `AZURE_RESPONSES_DEPLOYMENT`.
+
+An existing app built before this change may rely on the old baked-in endpoint.
+Before deploying the new image, configure its `AZURE_OPENAI_ENDPOINT` container
+environment setting through a separately authorized configuration update. The
+deployment script checks for that setting and stops if absent; it does not
+silently change environment variables. The Bicep template likewise requires an
+explicit `openaiEndpoint` for separately scoped infrastructure deployment.
 
 ## Preflight
 
@@ -40,24 +79,26 @@ do not create replacements or silently change subscription.
 
 ## Build and update
 
-Run from the repository root in PowerShell. These commands create a uniquely
-tagged image and update only the named container's image, pinned by digest.
+Run from the repository root with PowerShell 7 and Azure CLI installed:
 
 ```powershell
-$subscription = 'bc2e2415-164d-45a5-9a4a-29d9264a343e'
-$registry = 'pcdotaiagentd10b5a'
-$tag = 'release-' + (Get-Date -Format 'yyyyMMddHHmmss')
-
-az acr build --subscription $subscription --registry $registry --image "videoagent-live:$tag" --file Dockerfile --no-logs .
-if ($LASTEXITCODE -ne 0) { throw 'ACR build failed; do not update the app.' }
-
-$digest = az acr repository show --subscription $subscription --name $registry --image "videoagent-live:$tag" --query digest -o tsv
-if ($LASTEXITCODE -ne 0 -or !$digest) { throw 'Cannot resolve the built image digest.' }
-
-$image = "$registry.azurecr.io/videoagent-live@$digest"
-az containerapp update --subscription $subscription --resource-group pcdotai-agent --name videoagent-live --container-name videoagent-live --image $image --query '{state:properties.provisioningState,latest:properties.latestRevisionName,ready:properties.latestReadyRevisionName}' -o json
-if ($LASTEXITCODE -ne 0) { throw 'Container App update failed; inspect revision state.' }
+npm run deploy:check
+# Only when deployment is requested:
+az login
+npm run deploy
 ```
+
+`deploy:check` validates local configuration without calling Azure or building or
+deploying anything. `deploy` validates the target, runs application checks,
+builds a uniquely tagged image with `az acr build`, resolves its digest and
+updates only the configured container image with `az containerapp update --image`.
+It checks for concurrent configuration changes, waits for readiness and verifies
+the unchanged non-image settings and the deployed bootstrap response.
+
+For another ignored environment file, use
+`npm run deploy -- -EnvironmentFile .env.deploy.staging.local` (or
+`npm run deploy:check -- -EnvironmentFile .env.deploy.staging.local`).
+Never remove restrictions to make a deployment verification pass.
 
 Do **not** reapply `infra/container-app.bicep` for an application-only update.
 Its default empty `allowedIpRanges` can overwrite existing portal-managed
@@ -85,5 +126,16 @@ identity, environment variables, scaling or registry settings as part of this fl
    digest for an authorized recovery, not an infrastructure redeployment.
 5. Record sanitized deployment evidence and remaining limitations in
    `specs/engineering-log.md`. Update affected deployment-status documentation
-   and report the fully qualified HTTPS URL. Never record allowlist addresses,
-   credentials, raw SDP, private transcripts or real media.
+   without including actual subscription/resource names, IDs, hostnames, revision
+   names or image digests. Report the fully qualified HTTPS URL to the operator,
+   not in checked-in documentation. Never record allowlist addresses, credentials,
+   raw SDP, private transcripts or real media.
+
+## Previously committed identifiers
+
+Cleaning the current files does not remove values from Git history, existing
+clones or previously built images. This change does not rewrite shared history or
+rename Azure resources. These identifiers alone are not credentials and do not
+require credential rotation, but any actual leaked credentials must be revoked
+and rotated. If organizational policy requires history removal, coordinate a
+separately approved history rewrite with repository owners and clone users.

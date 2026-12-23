@@ -10,7 +10,10 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("scenario-owned exchange rate tool", () => {
   it("registers the exchange-rate tool for Responses delegation", () => {
-    expect(sessionOptions(loadConfig({}), scenario)).toMatchObject({
+    const config = loadConfig({
+      AZURE_OPENAI_ENDPOINT: "https://example-resource.openai.azure.com",
+    });
+    expect(sessionOptions(config, scenario)).toMatchObject({
       delegation: {
         type: "responses",
         responses: {

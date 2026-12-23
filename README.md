@@ -23,6 +23,8 @@ Requires **Node.js 22.18+**, npm, an Azure CLI sign-in or managed identity with 
 
 ```powershell
 npm ci
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+# Set AZURE_OPENAI_ENDPOINT in .env to your Azure resource endpoint.
 az login
 npm run dev
 ```
@@ -31,7 +33,7 @@ Open **http://127.0.0.1:3000**. Select **Start conversation** and allow micropho
 
 Frankfurter rates are the latest available **reference rates**, not live executable trading rates. The public service is keyless but has no uptime guarantee. A failed or unavailable lookup is reported as an error rather than replaced with a fabricated rate. The tool accepts `base_currency` and `quote_currency` as uppercase three-letter currency codes.
 
-The existing Azure resource was discovered read-only. Defaults in `config/communication.json` use its returned Azure OpenAI endpoint and the existing `gpt-live-1.2` and `gpt-6-luna` deployments. No resources are created by this application. To use different deployments, copy `.env.example` to `.env` and update it, or change the declarative configuration. No API keys are used.
+`config/communication.json` contains portable defaults such as the `gpt-live-1.2` and `gpt-6-luna` deployment names. The Azure resource endpoint must be set using `AZURE_OPENAI_ENDPOINT` in your ignored `.env` or server environment; there is no checked-in environment-specific endpoint. Set `AZURE_LIVE_DEPLOYMENT` and `AZURE_RESPONSES_DEPLOYMENT` if your deployment names differ. Do not overwrite an existing `.env` when setting up the project. No resources are created by this application and no API keys are used.
 
 When using managed identity, grant the identity the appropriate Azure OpenAI inference role at the resource scope. `AZURE_CLIENT_ID` selects a user-assigned managed identity; otherwise `DefaultAzureCredential` supports local Azure CLI identity or the environment's default managed identity. Do not put credentials in the client or source control.
 
@@ -47,11 +49,15 @@ npm start
 Use the [Azure CLI deployment runbook](docs/deployment.md) for subsequent
 deployments. This repository uses `az`, not azd.
 
-The exchange-rate version was deployed on 2026-12-23 to
-[Live Studio](https://videoagent-live.whitemoss-1ee70859.southindia.azurecontainerapps.io)
-as revision `videoagent-live--0000003`. Its existing IP allow rule and managed
+The exchange-rate version was deployed and verified on 2026-12-23.
+Environment-specific resource names and URLs are intentionally not published.
+Its existing IP allow rule and managed
 identity were preserved. Synthetic speech verified the deployed backend's
 Frankfurter tool, full-duplex audio and video input.
+The subsequent configuration-hygiene update was also deployed on that date:
+the hosted endpoint now comes from the container environment rather than a
+checked-in default. The private-file-driven deployment script completed and
+the deployed synthetic-media round trip passed.
 
 The Dockerfile builds the application without local Docker using `az acr build`;
 `.dockerignore` limits the uploaded build context to required source files.
@@ -68,8 +74,13 @@ deployment. The one always-on replica incurs compute charges; horizontal scaling
 is unsafe until session ownership is shared or requests are routed to their
 owning replica.
 
-For application-only redeployments, use Azure CLI `az acr build` followed by
-`az containerapp update --image` with the built image digest. No `azure.yaml` is
+For application-only redeployments, copy `.env.deploy.example` to the ignored
+`.env.deploy.local` and fill in the existing target values. Run
+`npm run deploy:check` to validate configuration without Azure calls, then
+`npm run deploy` when deployment is requested. The script uses Azure CLI
+`az acr build` followed by `az containerapp update --image` with the built image
+digest. It requires the runtime endpoint to be configured on the existing app;
+see the runbook's migration note. No `azure.yaml` is
 required. Verify the new revision is healthy and ingress/identity settings are
 unchanged; do not reapply the Bicep template merely to update code.
 
@@ -83,7 +94,7 @@ Camera sharing starts off and can be stopped/resumed without restarting audio. E
 
 ## Configuration and extension
 
-`config/communication.json` contains the server-side deployments, voice, connection/close/lease timeouts and concurrency cap. It is schema-validated; unknown settings are rejected. The tested Azure endpoint rejects OpenAI's `speech_eagerness`, so it is intentionally absent.
+`config/communication.json` contains portable server-side deployment defaults, voice, connection/close/lease timeouts and concurrency cap. It is schema-validated; unknown settings are rejected. Environment-specific endpoints and deployment targets belong in ignored environment files or Azure settings, not tracked configuration or documentation. The tested Azure endpoint rejects OpenAI's `speech_eagerness`, so it is intentionally absent.
 
 `src/scenarios/live-questions/index.ts` owns this scenario's metadata, conversational instructions, backend instructions, tool schema and read-only handler. Add future scenarios there and register them in `src/server/scenarios.ts`; the shared WebRTC code does not need modification. Additional scenarios and in-session switching are deliberately deferred for this first base-experience slice.
 

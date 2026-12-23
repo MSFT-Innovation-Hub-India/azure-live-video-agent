@@ -63,7 +63,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const file: unknown = JSON.parse(
     readFileSync("config/communication.json", "utf8"),
   );
-  const base = configSchema.parse(file);
+  const base = configSchema.omit({ endpoint: true }).parse(file);
+  if (!env.AZURE_OPENAI_ENDPOINT?.trim()) {
+    throw new Error(
+      "AZURE_OPENAI_ENDPOINT is required. Set it in your local .env or the server environment; see .env.example.",
+    );
+  }
   const bindHost =
     env.BIND_HOST ?? env.BIND_ADDRESS ?? env.HOST ?? base.bindHost;
   const port = env.PORT ? Number(env.PORT) : base.port;
@@ -119,7 +124,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       bindHost === "127.0.0.1" && allowedOrigins.length === 0
         ? defaultOrigins
         : allowedOrigins,
-    endpoint: env.AZURE_OPENAI_ENDPOINT ?? base.endpoint,
+    endpoint: env.AZURE_OPENAI_ENDPOINT,
     liveDeployment: env.AZURE_LIVE_DEPLOYMENT ?? base.liveDeployment,
     responsesDeployment:
       env.AZURE_RESPONSES_DEPLOYMENT ?? base.responsesDeployment,

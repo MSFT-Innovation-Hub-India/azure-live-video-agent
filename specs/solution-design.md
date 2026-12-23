@@ -128,6 +128,36 @@ Define and validate an actual schema in implementation. Reject unknown fields, u
 
 **Verified Azure baseline difference:** the tested endpoint rejects `session.speech_eagerness`. The implemented `config/communication.json` therefore intentionally omits that proposed setting rather than exposing a control that does not work.
 
+**Environment separation:** `config/communication.json` contains portable defaults,
+not resource identifiers. `AZURE_OPENAI_ENDPOINT` is required from ignored local
+`.env` or the server environment and is validated before startup. Runtime
+deployment overrides use that same boundary. Azure CLI deployment targets are
+read separately from ignored `.env.deploy.local`, based on the committed
+placeholder template `.env.deploy.example`; they are not browser configuration.
+See the [deployment runbook](../docs/deployment.md) for validation and migration.
+
+### Managed identity selection
+
+The current deployment uses a **user-assigned managed identity by choice, not
+as an application requirement**. Its client ID is configured in the Container
+App's `AZURE_CLIENT_ID` environment variable. The backend reads this value and
+passes it to `ManagedIdentityCredential` to select the attached identity.
+The client ID is an identifier, not a credential; Azure obtains and rotates
+the authentication tokens.
+
+The application can also use a **system-assigned managed identity**. In that
+configuration, omit `AZURE_CLIENT_ID`: the backend's `DefaultAzureCredential`
+path can use the Container App's system-assigned identity without reading an
+identity client ID from an environment variable. Local development continues
+to support Azure CLI authentication.
+
+Either identity type needs the appropriate Azure role assignments. Changing
+the deployed identity also requires configuring and verifying model access
+and registry image-pull authentication; removing the environment variable
+alone does not migrate the deployment. The existing infrastructure template
+currently configures a user-assigned identity. No identity change is implied
+by documenting the alternative.
+
 ## 7. Logical interfaces and project layout
 
 Proposed interfaces, independent of language/framework:
