@@ -9,7 +9,7 @@ A working local browser application for the first **Live questions** scenario:
 
 ## Contents
 
-- [Run locally](#run-locally)
+- [Clone, configure and run locally](#run-locally)
 - [Container Apps](#container-apps) and [Azure CLI deployment runbook](docs/deployment.md)
 - [How it works](#how-it-works)
 - [Configuration and extension](#configuration-and-extension)
@@ -21,30 +21,115 @@ A working local browser application for the first **Live questions** scenario:
 
 ## Run locally
 
-Requires **Node.js 22.18+**, npm, an Azure CLI sign-in or managed identity with inference permissions, and a current desktop Chromium-based browser with microphone/camera support.
+**Local application settings go in one place: `.env` in the repository root.**
+Both `npm run dev` and `npm start` load it automatically. Azure sign-in is handled
+separately by Azure CLI; no API key or browser-side environment file is needed.
+
+Before starting, you need:
+
+- **Git**, **Node.js 22.18+** with npm, and **Azure CLI** installed.
+- A current desktop **Edge or Chrome**, a microphone, and optionally a camera.
+- An existing Azure OpenAI resource in Microsoft Foundry with a GPT-Live
+  deployment and a compatible Responses deployment, available quota and network
+  access. The defaults are deployment names `gpt-live-1.2` and `gpt-6-luna`;
+  use your actual deployment names if different.
+- Your Azure sign-in must have inference access to that resource, such as
+  **Cognitive Services OpenAI User** at the resource scope. Ask the resource
+  owner to grant access if needed; cloning/running the app does not create
+  deployments or grant permissions.
+
+The examples below use **PowerShell**. Docker and Playwright browser installation
+are not required to run the app locally.
+
+### 1. Clone and install
 
 ```powershell
+git clone https://github.com/MSFT-Innovation-Hub-India/azure-live-video-agent.git
+Set-Location azure-live-video-agent
 npm ci
+```
+
+### 2. Configure your local environment
+
+```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-# Set AZURE_OPENAI_ENDPOINT in .env to your Azure resource endpoint.
+```
+
+Open `.env` in your editor and fill in the values:
+
+| Variable | What to set |
+|---|---|
+| `AZURE_OPENAI_ENDPOINT` | **Required.** Replace the placeholder with your Azure OpenAI resource endpoint, such as `https://<your-resource>.openai.azure.com`. Use the resource endpoint, not a Foundry project URL or a URL containing `/openai/v1`. |
+| `AZURE_LIVE_DEPLOYMENT` | Your GPT-Live deployment name. The template uses `gpt-live-1.2`. |
+| `AZURE_RESPONSES_DEPLOYMENT` | Your compatible Responses deployment name. The template uses `gpt-6-luna`. |
+| `AZURE_CLIENT_ID` | **Leave commented out/unset for normal local development.** It selects a user-assigned managed identity on an Azure host; setting it locally bypasses the normal developer credential path. |
+| `PORT` | Optional; defaults to `3000`. If changed, use that port in the browser URL below. |
+
+`.env` is Git-ignored; never commit your populated file. Keep the portable defaults
+in `config/communication.json` unchanged for normal setup. No `VITE_*` variables
+or frontend configuration edits are needed, and Azure credentials stay on the
+Node.js backend.
+
+For localhost, leave `BIND_HOST`, `ALLOWED_HOSTS` and `ALLOWED_ORIGINS` unset:
+the app supplies loopback-only defaults for the selected port. Do not copy
+hosted-container settings into your local setup. Existing terminal environment
+variables take precedence over `.env`; clear stale overrides if the app uses
+unexpected settings. Restart the server after changing `.env`.
+
+**`.env.deploy.local` is only for Azure deployment tooling**, not local startup.
+You do not need to create it to run this app. A deployed container receives its
+runtime settings through Azure environment configuration instead of your local
+`.env`; see the [deployment runbook](docs/deployment.md).
+
+### 3. Sign in to Azure
+
+```powershell
 az login
+az account set --subscription "<your-subscription-id-or-name>"
+```
+
+Choose the directory and subscription containing your Azure OpenAI resource.
+If it is in another directory, use `az login --tenant "<your-tenant-id>"`.
+Leave `AZURE_CLIENT_ID` unset in both `.env` and your terminal; the backend's
+`DefaultAzureCredential` can then use your Azure CLI sign-in. Do not copy access
+tokens or passwords into `.env`. Sign-in alone does not grant inference access.
+
+### 4. Start and try a conversation
+
+From the repository root:
+
+```powershell
 npm run dev
 ```
 
-Open **http://127.0.0.1:3000**. Select **Start conversation** and allow microphone access. Then select **Share camera** if wanted. Ask **“How many Indian rupees is one US dollar?”** The trusted Node.js backend calls [Frankfurter's public v2 API](https://frankfurter.dev/) and returns the base currency, quote currency, rate, date and source.
+Keep the terminal running and open **http://127.0.0.1:3000**. Select
+**Start conversation** and allow microphone access. Select **Share camera** if
+wanted; camera sharing is off until you enable it. Ask
+**“How many Indian rupees is one US dollar?”** The trusted Node.js backend calls
+[Frankfurter's public v2 API](https://frankfurter.dev/) and returns the currencies,
+rate, date and source. No Frankfurter API key is required.
+
+**Live conversations incur Azure model usage charges.** A page loading
+successfully does not yet verify Azure credentials or model access; starting a
+conversation exercises that path. If it fails, see
+[Boundaries and troubleshooting](#boundaries-and-troubleshooting).
+Select **End** to stop media capture, then use **Ctrl+C** in the terminal to stop
+the server.
 
 Frankfurter rates are the latest available **reference rates**, not live executable trading rates. The public service is keyless but has no uptime guarantee. A failed or unavailable lookup is reported as an error rather than replaced with a fabricated rate. The tool accepts `base_currency` and `quote_currency` as uppercase three-letter currency codes.
 
-`config/communication.json` contains portable defaults such as the `gpt-live-1.2` and `gpt-6-luna` deployment names. The Azure resource endpoint must be set using `AZURE_OPENAI_ENDPOINT` in your ignored `.env` or server environment; there is no checked-in environment-specific endpoint. Set `AZURE_LIVE_DEPLOYMENT` and `AZURE_RESPONSES_DEPLOYMENT` if your deployment names differ. Do not overwrite an existing `.env` when setting up the project. No resources are created by this application and no API keys are used.
+### Other ways to run
 
-When using managed identity, grant the identity the appropriate Azure OpenAI inference role at the resource scope. `AZURE_CLIENT_ID` selects a user-assigned managed identity; otherwise `DefaultAzureCredential` supports local Azure CLI identity or the environment's default managed identity. Do not put credentials in the client or source control.
-
-Press **F5** in VS Code to run the local browser-app launch configuration. This app is not a Python hosted agent and does not use Agent Inspector. Restart the server after backend/config changes. For built assets:
+After the same configuration/sign-in steps, press **F5** in VS Code to use the
+local browser-app launch configuration, or run built assets:
 
 ```powershell
 npm run build
 npm start
 ```
+
+`npm start` also reads the root `.env`. This app does not use Agent Inspector.
+Restart the server after backend/config changes.
 
 ## Container Apps
 
