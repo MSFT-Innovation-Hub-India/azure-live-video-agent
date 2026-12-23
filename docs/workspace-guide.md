@@ -4,6 +4,12 @@ This solution has a TypeScript browser client and a Node.js backend. Most
 root-level configuration files support building, checking or testing that code;
 they are not additional application services.
 
+Keep tool entrypoint configurations at the root, application code under `src`,
+portable runtime settings under `config`, and deployment tooling under `scripts`
+and `infra`. `docs` explains the implemented solution; `specs` holds requirements,
+design and dated engineering evidence. Generated output and private environment
+configuration stay out of source control.
+
 ## Contents
 
 - [Application source](#application-source)
@@ -66,6 +72,8 @@ and describes how coding subagents were used.
 | `tests\tools.test.ts` | Tool validation and exchange-rate success/failure paths using simulated provider responses. | Vitest. |
 | `tests\transcripts.test.ts` | Streaming caption behavior. | Vitest. |
 | `tests\deployment.test.ts` | Local deployment-file validation and mocked Azure CLI image-only deployment, failure and drift checks. | Vitest; no Azure changes or charges. Requires PowerShell 7; explicitly skipped with a diagnostic if unavailable. |
+| `tests\documentation.test.ts` | Checks local inline Markdown file links and Markdown heading anchors, excluding fenced examples. | Vitest; no external URL requests. |
+| `.github\workflows\ci.yml` | Runs build, formatting, unit/documentation/deployment tests and mocked browser tests on Windows and Linux with Node 22.18. | GitHub Actions on pull requests, pushes to `main` and manual invocation; no Azure credentials, live tests or deployment. |
 | `playwright.config.ts` | Starts a local app on port 4173; configures Chromium-based browser tests, permissions and synthetic media. Uses installed Edge on Windows by default. | `npm run test:browser`. |
 | `tests\browser\experience.spec.ts` | Exercises UI/session behavior with mocked WebRTC/provider interactions. | Browser tests; no real Azure model calls. |
 | `playwright.live.config.ts` | Extends the browser configuration for a local app on port 4174, longer timeouts and synthetic spoken microphone input. | `npm run test:live`; real Azure usage. |
@@ -93,6 +101,7 @@ it does not automatically test the deployed Container App.
 | `Dockerfile` | Multi-stage build: installs build tools and compiles the app, then packages compiled output, communication config and production dependencies in a non-root Node runtime. |
 | `.dockerignore` | Allowlists required container-build inputs; excludes tests, local environment files and unrelated workspace content from upload. |
 | `.gitignore` | Excludes dependencies, generated builds, local environment files and test outputs from Git. |
+| `.gitattributes` | Keeps text checkouts LF on Windows and Linux so formatting is repeatable; preserves WAV fixtures as binary. |
 | `infra\container-app.bicep` | Parameterized infrastructure template for the Container App, including explicit resource name and runtime endpoint inputs. Not used for routine image-only redeployments; its default empty allowlist can overwrite existing ingress restrictions. |
 
 Deploy using the [Azure CLI runbook](deployment.md): populate ignored
@@ -108,6 +117,7 @@ requested. The script runs `az acr build`, resolves the image digest, then uses
 | [Code walkthrough](code-walkthrough.md) | End-to-end source-linked flow: configuration/authentication, WebRTC, media/captions, delegation/tools, events and cleanup. |
 | [Deployment runbook](deployment.md) | Existing Azure targets, safe image-only CLI updates and post-deployment checks. |
 | [Engineering and testing guide](engineering-and-testing.md) | Local/deployed test workflows, synthetic media, automation boundaries, Copilot instruction loop and subagent coordination. |
+| [Requirements index](../specs/requirements.md) | Core constraints, links to the four specifications and the current implementation boundary. |
 | `specs\functional-requirements.md` / `non-functional-requirements.md` | Required behavior and proposed quality/production targets; not proof that every target is implemented. |
 | `specs\solution-design.md` / `solution-architecture.md` | Design, component boundaries and diagrams, including Azure deployment and delegation. |
 | `specs\engineering-log.md` | Sanitized findings, decisions, deployment evidence and known pitfalls. |

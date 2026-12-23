@@ -1,6 +1,10 @@
 # Engineering decisions, issues and learnings
 
-This log records verified documentation findings and open risks, not claims that the application has been built or tested. Update it when an investigation produces reusable evidence or a decision; do not include credentials, transcripts, SDP, raw media or personal data.
+This log records investigations, decisions, open risks and dated implementation,
+test and deployment evidence. Each entry describes its own verification scope;
+historical results are not a claim of current production readiness. Update it
+when an investigation produces reusable evidence or a decision; do not include
+credentials, transcripts, SDP, raw media or personal data.
 
 For the current implemented automation and runnable workflows, see the
 [engineering and testing guide](../docs/engineering-and-testing.md). Entries
@@ -14,10 +18,10 @@ must be read alongside later resolutions.
 | 2026-12-22 | Azure's generic Realtime WebRTC page describes ephemeral client keys, while Azure GPT-Live WebRTC explicitly says GPT-Live does not support them. The supplied Microsoft blog's short-lived-token wording is ambiguous for this specific flow. | Use the GPT-Live-specific trusted backend SDP/session flow with Entra credentials; don't copy the generic Realtime token endpoint. Verify against the target deployment. | [Azure GPT-Live WebRTC](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/gpt-live-webrtc); [Azure Realtime WebRTC](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/realtime-audio-webrtc) |
 | 2026-12-22 | Provider docs describe an optional WebSocket sideband for server control, which could be confused with the user's “WebRTC, not WebSockets” requirement. | Primary audio/video is WebRTC; any sideband carries events/control only. If all WebSockets are prohibited, treat secure tool coordination as a feasibility gate. | [Azure GPT-Live sideband](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/gpt-live#observe-a-session-with-a-sideband-websocket) |
 | 2026-12-22 | Native GPT-Live transcripts already contain independent speaker deltas; the separate `gpt-live-transcribe` model uses a transcription session. | Default to native events and treat the second model as optional, separate and subject to privacy, media-routing and cost review. | [Azure GPT-Live transcripts](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/gpt-live#read-transcripts); [transcription model](https://developers.openai.com/api/docs/models/gpt-live-transcribe) |
-| 2026-12-22 | Scenario configuration and deployment access have not been tested; the given Foundry URL alone does not establish a project, Azure OpenAI base endpoint, model deployment or RBAC. | Resolve and verify them in the target environment before implementation; do not guess URLs or claim model access. | [Original requirements](requirements.md); [Azure Live WebRTC](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/gpt-live-webrtc) |
+| 2026-12-22 | Scenario configuration and deployment access have not been tested; the given Foundry URL alone does not establish a project, Azure OpenAI base endpoint, model deployment or RBAC. | Resolve and verify them in the target environment before implementation; do not guess URLs or claim model access. | [Requirements index](requirements.md); [Azure Live WebRTC](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/gpt-live-webrtc) |
 | 2026-12-22 | GPT-Live model, voice, reply eagerness and delegation mode are startup settings; changing scenario in place could retain instructions and state. | Create a fresh session on scenario switch, isolate events/tools and treat the transition as reconnecting. | [Live session configuration](https://developers.openai.com/api/docs/guides/live-conversations#configuration-fields) |
 
-## Open verification work
+## Initial verification plan (historical)
 
 Perform the design's Azure contract spike, confirm browser/codec/network support, validate actual Entra permissions, and agree production SLOs, domain actions and retention. Record results with a date, sanitized evidence and disposition here. No cloud resources were changed while producing these specifications.
 
@@ -118,3 +122,35 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
 
 - 2026-12-23: Added `docs/code-walkthrough.md`, linked from README and the workspace guide. Traced configuration consumers, browser-created SDP offer/Azure answer, direct WebRTC media, native transcript-to-caption handling, trusted sideband tools and explicit Responses continuation back to Live speech. Azure documentation confirms that client delegation means application-owned orchestration, not necessarily browser execution, and that WebRTC audio is media rather than JSON audio events.
 - Kept provider limitations explicit: the app omits the previously rejected eagerness field; Azure's reviewed reference documents `marin` but no complete voice enumeration. Upstream GPT-Live voice examples are labeled as not Azure-validated. The walkthrough distinguishes provider-managed reasoning from Node-owned functions and does not imply a separate application `/responses` request or a complete event/usage dashboard. Documentation only; no application settings, Azure resources or live sessions changed.
+
+### Repository organization and local quality gates
+
+- 2026-12-23: Reviewed the tracked source, configuration, tests, packaging,
+  instructions and documentation. Kept conventional root tool configurations
+  and existing `src/client`, `src/server`, `src/shared`, `src/scenarios`, `config`,
+  `tests`, `scripts`, `infra`, `docs` and `specs` boundaries; no runtime
+  restructuring was justified.
+- Found three broken Markdown links and an instruction prerequisite pointing to
+  the absent `specs/requirements.md`. Added an explicitly synthesized requirements
+  index linking the four specifications and distinguishing the implemented demo
+  from proposed production targets. Added local file/heading link checks to
+  Vitest, without network requests or a new dependency.
+- Added a Windows/Linux GitHub Actions workflow for existing non-live build,
+  formatting, unit/mocked-deployment and browser checks, with immutable action
+  references and read-only permissions. It never authenticates to Azure, runs
+  live model tests or deploys. Hosted workflow execution and required branch
+  protection remain separate repository-side verification/configuration.
+- Git inspection found `core.autocrlf=true` and mixed working-tree line endings.
+  Added repository LF text attributes, with the WAV explicitly binary, so fresh
+  Windows checkouts do not conflict with Prettier's LF expectation. Existing
+  tracked text was already LF in the Git index; no mass rewrite was needed.
+- Clarified the log's historical evidence scope and corrected the outdated
+  loopback-only instruction to acknowledge the existing explicit hosted mode.
+  No application behavior, private environment values or Azure resources changed.
+- No license file is present. License selection requires the repository owner's
+  legal/publishing decision; this review does not grant reuse rights. Automatic
+  dependency updates/scans and production acceptance remain outside these local
+  quality gates.
+- Local verification: build/typecheck, 67 Vitest cases (including 16 documentation
+  files), formatting and both mocked browser cases passed. The new GitHub-hosted
+  Windows/Linux matrix has not run from this workspace; verify it after pushing.

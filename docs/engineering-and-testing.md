@@ -30,17 +30,31 @@ Commands run from the repository root.
 | Static checks and build | `npm run build` | Strict TypeScript checks, Vite frontend build and backend compilation. | None. |
 | Formatting | `npm run format:check` | Prettier checks source, tests and the configured tooling files. This is not a separate ESLint/security scan. | None. |
 | Unit/server tests | `npm test` | API boundaries, configuration validation, captions, tool contracts, session ownership/finalization and deployment behavior. | Provider calls are mocked. |
+| Documentation links | `npm test -- tests/documentation.test.ts` | Local inline Markdown file links and heading anchors; also included in `npm test`. | No external URL requests. |
 | Browser tests | `npm run test:browser` | Real browser UI with synthetic devices and mocked WebRTC/provider interactions. | No real Azure model calls. |
 | Local app with real Azure | `npm run test:live` | Real WebRTC and delegated tool round trip, using WAV speech and synthetic camera frames. | Azure model charges and a real Frankfurter lookup. |
 | Deployment config validation | `npm run deploy:check` | Required local target values, permitted names/keys and unresolved placeholders. | No Azure calls, build or deployment. |
 | Deployment | `npm run deploy` | Local checks, existing-target discovery, ACR build, digest-pinned image update, configuration preservation, revision readiness and bootstrap. | ACR build and Azure resources incur charges. |
 | Deployed app with real Azure | Existing live test with a temporary deployed-target config, described below. | Browser to hosted backend, managed-identity model access, WebRTC and tool execution. | Azure model charges and a real Frankfurter lookup. |
 
-These are executable tools, but **no checked-in GitHub Actions workflow,
-scheduled test runner or automatic deployment-on-commit is configured**.
-Copilot or an operator invokes the appropriate commands. The deployment script
-does not automatically run Playwright browser/live tests; those are separate
-checks. Its bootstrap probe is not a substitute for a live media test.
+The [CI workflow](../.github/workflows/ci.yml) runs build, formatting, unit tests
+(including documentation and mocked deployment checks) and mocked browser tests
+on Windows and Linux with Node 22.18. It runs on pull requests, pushes to `main`
+and manual invocation. PowerShell 7 is used on both runners; Linux installs
+Playwright Chromium, while Windows uses installed Edge. Actions are pinned to
+commit hashes and the workflow has read-only repository permissions.
+
+CI needs no Azure credentials or private environment files and never runs live
+tests or deployment. It does use GitHub Actions runner time. No scheduled runner
+or automatic deployment-on-commit is configured; live verification remains an
+explicit operator action. The deployment script does not automatically run
+Playwright browser/live tests; its bootstrap probe is not a live media test.
+Repository owners must separately configure branch protection if CI is to be a
+required merge check.
+
+Documentation checks cover checked-in and unignored new Markdown files,
+excluding fenced examples. They do not validate external URLs, reference-style
+links, inline-code paths or all GitHub Markdown extensions.
 
 Source: [npm commands](../package.json), [Vitest configuration](../vitest.config.ts),
 [browser configuration](../playwright.config.ts),

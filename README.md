@@ -200,6 +200,10 @@ See [engineering workflow and testing automation](docs/engineering-and-testing.m
 for the test layers, synthetic WAV/camera inputs, local versus deployed Azure
 verification, safeguards and Copilot/subagent engineering practices.
 
+The [CI workflow](.github/workflows/ci.yml) runs the non-live build, formatting,
+unit/documentation and mocked browser checks on Windows and Linux. It does not
+authenticate to Azure, deploy or run billable model tests.
+
 ```powershell
 npm run build
 npm run format:check
@@ -225,4 +229,4 @@ Headless tests disable GPU video acceleration because the tested environment's a
 - **Camera/audio blocked:** grant permissions from the browser UI; a missing/denied camera does not require ending voice. Use the audio playback control if autoplay is blocked. Headphones help prevent acoustic feedback.
 - **Finalization unconfirmed:** local capture has stopped, but final provider usage was not received. Do not interpret that as zero billed usage.
 
-See the [requirements and design](specs/solution-design.md), [engineering log](specs/engineering-log.md), [version 1 development usage](specs/development-usage-v1.md), and [agent instructions](AGENTS.md). Production NFR targets remain proposals, not measured guarantees.
+See the [requirements index](specs/requirements.md), [detailed design](specs/solution-design.md), [engineering log](specs/engineering-log.md), [version 1 development usage](specs/development-usage-v1.md), and [agent instructions](AGENTS.md). Production NFR targets remain proposals, not measured guarantees.

@@ -13,8 +13,8 @@
     "deploy:check": "pwsh -NoProfile -File scripts/deploy.ps1 -ValidateOnly",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && vite build && tsc -p tsconfig.server.json",
-    "format": "prettier --write src tests config package.json tsconfig.json tsconfig.server.json \"*.config.ts\" .vscode/launch.json",
-    "format:check": "prettier --check src tests config package.json tsconfig.json tsconfig.server.json \"*.config.ts\" .vscode/launch.json",
+    "format": "prettier --write src tests config package.json tsconfig.json tsconfig.server.json \"*.config.ts\" .vscode/launch.json .github/workflows",
+    "format:check": "prettier --check src tests config package.json tsconfig.json tsconfig.server.json \"*.config.ts\" .vscode/launch.json .github/workflows",
     "test": "vitest run",
     "test:browser": "playwright test",
     "test:live": "playwright test --config playwright.live.config.ts"

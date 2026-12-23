@@ -1,7 +1,8 @@
 # Functional requirements specification
 
 **Status:** Proposed baseline; not an implemented or validated system.  
-**Source:** [Original requirements](requirements.md); [architecture](solution-architecture.md); [design](solution-design.md).  
+**Source:** [Requirements index](requirements.md); [architecture](solution-architecture.md); [design](solution-design.md).
+
 **Terminology:** “Full duplex” means the model can listen while speaking and process the live camera input concurrently. The requested model accepts video input and produces audio/text; it does **not** imply generated or returned video.
 
 **Implementation slice:** The local implementation contains one live-questions scenario with a Frankfurter-backed exchange-rate tool. A synthetic spoken-question test verified the tool with Azure Live. Additional scenarios, in-call switching and production web sign-in are deferred. Full baseline acceptance is not claimed.
