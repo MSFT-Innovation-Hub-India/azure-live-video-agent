@@ -178,3 +178,8 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
   HTML SEO meta tags, hidden keywords and keyword stuffing are not appropriate.
   No Azure runtime, access controls, deployment or application behavior changes
   are part of this publishing update.
+- 2026-12-24: The user replaced the demo recording with
+  [a new video](https://youtu.be/TfX5beKij0U). Updated the README preview and
+  the repository About link. The earlier 480×360 `hqdefault` thumbnail was narrow
+  and letterboxed; use the 1280×720 `maxresdefault` thumbnail with `width="100%"`,
+  checking that this size exists for any future video.

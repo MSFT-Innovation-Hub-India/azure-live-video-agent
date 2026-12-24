@@ -27,9 +27,11 @@ The implemented **Live questions** scenario provides:
 
 ## Watch the demo
 
-[![Watch the Azure GPT-Live demo: live vision, full-duplex conversation and backend tools](https://i.ytimg.com/vi/QWBR7cfTywY/hqdefault.jpg)](https://youtu.be/QWBR7cfTywY)
+<a href="https://youtu.be/TfX5beKij0U">
+  <img src="https://i.ytimg.com/vi/TfX5beKij0U/maxresdefault.jpg" alt="Watch the Azure GPT-Live demo: live vision, full-duplex conversation and backend tools" width="100%">
+</a>
 
-**See, Speak, Interrupt: Azure GPT-Live in a Real-Time AI Conversation**
+**I interrupted an AI mid-task — and it kept up (GPT-Live 1.2 demo)**
 
 Click the preview to watch the video on YouTube. The recorded conversation
 showcases:
