@@ -183,3 +183,17 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
   the repository About link. The earlier 480×360 `hqdefault` thumbnail was narrow
   and letterboxed; use the 1280×720 `maxresdefault` thumbnail with `width="100%"`,
   checking that this size exists for any future video.
+- 2026-12-25: The public repository already had relevant topics and its About
+  link pointed to the video. Updated its About description and made the README
+  title, opening and video link more explicit about Microsoft Foundry, GPT-Live
+  1.2, live video input and full-duplex voice. A web search returned a cached
+  older repository page, not evidence that the current content or video is
+  indexed by Google. Changes to the README require publication before crawlers
+  can see them.
+- GitHub Pages was not enabled. A separate site is optional for repository
+  discovery and was not created. Google says crawling can take days to weeks,
+  without an indexing guarantee; requesting indexing requires control of a
+  Search Console property. A linked thumbnail alone is not an embedded video
+  watch page. See [Google's recrawling guidance](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl)
+  and [video guidance](https://developers.google.com/search/docs/appearance/video).
+  No Azure runtime, deployment or video settings were changed.

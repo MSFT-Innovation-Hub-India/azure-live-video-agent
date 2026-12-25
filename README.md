@@ -1,8 +1,9 @@
-# Azure GPT-Live Voice and Video Agent with WebRTC
+# Microsoft Foundry GPT-Live 1.2 Demo: Live Video and Voice with WebRTC
 
-**Live Studio** is a browser-based multimodal AI voice agent built with
-**Azure GPT-Live**, **WebRTC**, **TypeScript** and **Node.js**. It combines
-real-time camera input, full-duplex speech and trusted server-side tool calling.
+**Live Studio** is a browser-based demo of **GPT-Live 1.2 in Microsoft Foundry**.
+It combines live camera video input, full-duplex voice conversation and trusted
+server-side tool calling using **Azure GPT-Live**, **WebRTC**, **TypeScript**
+and **Node.js**. Video is input; the agent responds with audio and text.
 
 The implemented **Live questions** scenario provides:
 
@@ -33,8 +34,8 @@ The implemented **Live questions** scenario provides:
 
 **I interrupted an AI mid-task — and it kept up (GPT-Live 1.2 demo)**
 
-Click the preview to watch the video on YouTube. The recorded conversation
-showcases:
+[Watch the GPT-Live 1.2 live video and voice demo on YouTube](https://youtu.be/TfX5beKij0U).
+The recorded conversation showcases:
 
 - **Live visual understanding:** enable the camera and show a phone; the assistant
   describes visible details such as its apparent brand, wallpaper and displayed date.
