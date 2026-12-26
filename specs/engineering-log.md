@@ -705,3 +705,47 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
   ports and verifies both serve the client without the warning. It failed before
   the change and passed afterward; build and typecheck also passed. No existing
   process was stopped.
+
+### Shop deployment preflight
+
+- The existing Container App uses a user-assigned managed identity, but its
+  container lacks all six shopping runtime settings. The local configuration
+  resolves to existing Search, Vision and embedding resources, and the text
+  embedding deployment is provisioned.
+- The identity already has an OpenAI inference role on the embedding
+  resource, but no inherited or direct role assignment was found for the
+  shopping index or Vision resource. An index-scoped Search Index Data Reader
+  assignment was added and verified. The standard Vision user role also
+  permits listing account keys, so its suitability for least-privilege access
+  requires care; do not assume it is inference-only. The data-plane-only
+  alternative is in preview and its Vision embedding access remains unverified.
+- Azure's published provider operations include separate Vision image and text
+  vectorization actions. No existing custom role containing both exact
+  actions was found; whether a role restricted to those actions is sufficient
+  for these API calls still requires a deployed-identity check.
+- No image, application configuration or Vision role was changed during this
+  preflight. An image-only deployment cannot enable shopping without the
+  missing settings; configuration changes and Vision data-plane access must
+  be resolved before a deployed shopping verification can succeed.
+
+### Shop deployment
+
+- After separate authorization, six shopping settings were added without
+  changing the previous image or existing app settings. A custom role limited
+  to the two published Vision vectorization data actions was created and
+  assigned at the Vision resource; it does not grant account key access.
+- The image was built in the existing registry and deployed by digest. The new
+  revision was healthy and received all traffic, existing non-image settings
+  were preserved, and deployed bootstrap advertised shopping. Catalog browsing
+  returned populated article types through the app's managed identity.
+- Local build, 299 unit/integration tests, 42 browser tests and formatting
+  checks passed. Three synthetic deployed voice checks connected but did not
+  trigger a product search, including one retry with a different audio format
+  and timing. This does not establish a product defect; a user reported that
+  the deployed app worked manually.
+- A separate synthetic check executed inside the running container using its
+  managed identity. Vision image and text vectorization and the text embedding
+  deployment returned valid vectors, and both image-plus-keyword and
+  text-plus-keyword hybrid searches returned catalog results. This verifies
+  the scoped Vision role and service integration, not the live model's
+  selection of image mode or the failed synthetic voice test.
