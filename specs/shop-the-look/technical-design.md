@@ -53,7 +53,9 @@ flowchart LR
     A["Azure AI Search<br/>existing index"]
     I["Approved product<br/>image source"]
     B <-->|"WebRTC: audio, video input and events"| L
-    B <-->|"HTTPS: setup, session notices and search frame"| S
+    S -->|"SSE: capture request and session notices"| B
+    B -->|"HTTPS POST: single JPEG frame"| S
+    B <-->|"HTTPS: session setup"| S
     S <-->|"Authenticated sideband: control and tool events"| L
     T -->|"Entra: text or current frame"| V
     T -->|"Entra: keyword and vector query"| A
@@ -64,10 +66,11 @@ flowchart LR
 
 The browser is not authoritative for tools, product records, image URLs,
 consent on another user's session, or scenario selection. The sideband carries
-control/events only. The optional frame travels over same-origin HTTPS, never as
-the primary live media transport. An image service must not be added until its
-source and authentication are verified; the diagram is a target, not evidence
-that it already exists.
+control/events only. The server-sent events (SSE) connection carries the
+capture request, not the image. The browser uploads an optional frame in a
+separate same-origin HTTPS request, never as the primary live media transport.
+An image service must not be added until its source and authentication are
+verified; the diagram is a target, not evidence that it already exists.
 
 ## 3. Interaction and search lifecycle
 
@@ -81,19 +84,27 @@ sequenceDiagram
     participant Search as Azure AI Search
     UI-->>User: Disclose automatic frame transfer for visual search
     User->>UI: Start Shop the Look and optionally share camera
+    UI->>Server: Open HTTPS event stream for the owned session
     UI->>Live: WebRTC audio and video input
     Live-->>UI: WebRTC audio and events
-    User->>Live: Ask to find an item
+    User->>UI: Ask to find an item
+    UI->>Live: Speech over WebRTC
     Live-->>UI: Natural acknowledgement when generated
-    Live->>Server: Authorized search tool call over sideband
-    Server-->>UI: Correlated pending search notice
+    Live->>Server: Delegated search tool call over control sideband
+    Server-->>UI: SSE searching notice
+    Server->>Server: Validate request and resolve categories
+    Server-->>UI: SSE context notice
     opt Search requires a camera still
-        Server-->>UI: Request frame for the owned search
-        UI->>UI: Select and encode a current shared video frame
-        UI->>Server: Bounded frame for owned active session and request
+        Server->>Server: Create pending capture with unique request ID
+        Server-->>UI: SSE capture event with request ID
+        Note over Server: Wait for frame or cancellation
+        UI->>UI: Capture current preview frame and encode JPEG
+        UI->>Server: HTTPS POST JPEG with session and request IDs
+        Server->>Server: Check session ownership and validate JPEG
     end
     Server-->>UI: Actual embedding and catalog-search activity events
-    Server->>Embed: Generate compatible query vector
+    Server->>Embed: Generate compatible query vectors
+    Embed-->>Server: Query vectors
     Server->>Search: Run bounded keyword and vector retrieval
     Search-->>Server: Candidate records
     Server->>Server: Validate, group and map permitted fields
@@ -108,22 +119,35 @@ sequenceDiagram
    with Vision text-to-image vectors against `imageVector` and metadata text
    vectors against `textVector` using their matching embedding models.
 2. An image-similarity request must not assume the backend sees WebRTC frames.
-   A pending capture request is bound to the active session, owner and
-   individual search. After the disclosed camera-sharing action, the browser
-   extracts one current frame automatically. Camera-off, timeout, session
-   close and duplicate submissions prevent a new image search. A frame already
-   submitted cannot be recalled by stopping the camera.
-3. If one item is requested from a complex scene, the live model supplies a
+   After validating the tool arguments and resolving categories, the backend
+   creates a session-owned pending capture and emits a `capture` event with a
+   unique capture request ID over the existing
+   `GET /api/sessions/:id/events` SSE stream. The search awaits the response.
+   On receiving that event, the browser draws the **current local camera
+   preview** to a canvas and encodes a JPEG. This is the capture moment, not
+   the time the user started speaking or the time embedding begins. It is not
+   a screenshot of the whole screen.
+3. The browser sends the JPEG as the body of
+   `POST /api/sessions/:id/captures/:requestId`, with the content type
+   `image/jpeg`. The backend checks the session owner and active pending request,
+   validates the JPEG, and resolves the waiting capture. It sends the frame to
+   Azure Vision for a whole-frame embedding, then uses the resulting vector in
+   the catalog search. One captured frame is reused across categories in that
+   search. Camera-off, an unready preview, the 60-second capture timeout,
+   session close or cancellation prevents a pending capture from completing.
+   The backend rejects duplicate or no-longer-pending submissions. A frame
+   already submitted cannot be recalled by stopping the camera.
+4. If one item is requested from a complex scene, the live model supplies a
    target description and category; the adapter combines a whole-frame vector
    with a compatible target-text vector and keyword query. Image embeddings
    describe the full submitted frame; this is not object localization or an
    isolated crop. If ambiguous, ask which item or for a closer view. Relevance
    for multi-item scenes requires representative evaluation.
-4. Search adapter output is validated, deduplicated and bounded. Emit a typed
+5. Search adapter output is validated, deduplicated and bounded. Emit a typed
    product-results event to the owned session and return an appropriately
    bounded, grounded summary to the model. The same validated result is the
    source for both. UI events are not evidence that speech was heard.
-5. Bind in-flight searches to a session-owned latest-search controller and
+6. Bind in-flight searches to a session-owned latest-search controller and
    call ID. A newer request can supersede an unfinished older request; late
    results from superseded work, a closed session or another scenario are
    discarded. Completed results already displayed remain across later searches.

@@ -772,3 +772,14 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
 - The deployed page and JavaScript contain the camera selector and facing-mode
   track replacement, and bootstrap advertises both scenarios. No billable
   Live session or physical front/back camera test was run for this deployment.
+
+### Shopping frame-transfer documentation
+
+- Clarified the shared architecture and shopping sequence: the backend emits a
+  session-bound capture request over SSE, the browser captures its current
+  camera preview, and a separate HTTPS POST supplies a JPEG for Vision embedding.
+  The backend does not receive the continuous WebRTC video stream.
+- Documented that capture happens after request validation and category
+  resolution, and that one frame can serve multiple categories. The update
+  describes existing code; it does not change runtime behavior or add live
+  verification.

@@ -60,6 +60,32 @@ components. Returning to the landing page or choosing another scenario closes
 the current isolated session; it does not transfer conversation state. See the
 [shopping design](shop-the-look/technical-design.md#51-landing-and-shopping-experience).
 
+### Shop the Look camera-frame path
+
+The optional shopping image search uses a separate, bounded frame transfer in
+addition to the continuous WebRTC media. It does not expose the WebRTC stream
+to the Node.js backend.
+
+```mermaid
+flowchart LR
+    C["User-approved camera"] --> B["Browser camera stream<br/>and local preview"]
+    B -->|"Continuous WebRTC video input"| L["Azure GPT-Live"]
+    L -->|"Delegated tool call<br/>through control sideband"| S["Trusted Node.js backend"]
+    S -->|"SSE capture event<br/>with request ID"| B
+    B -->|"HTTPS POST<br/>one JPEG and request ID"| S
+    S -->|"JPEG for image embedding"| V["Azure Vision"]
+    V -->|"Image vector"| S
+    S -->|"Vector and keyword search"| A["Azure AI Search"]
+```
+
+The capture event travels from the backend over the browser's existing
+server-sent events (SSE) connection. The browser then captures the current
+camera **preview**, not a screenshot of the screen, and uploads the JPEG in a
+separate HTTPS request. The search waits for that response before embedding it.
+See the [shopping interaction sequence](shop-the-look/technical-design.md#3-interaction-and-search-lifecycle)
+for timing, validation and cancellation details. The capture is separate from
+the video that continues to flow directly to GPT-Live.
+
 ### Azure deployment
 
 This view shows the Azure resource roles and deployed Frankfurter integration, verified on 2026-12-23. Environment-specific resource names, hostnames, IDs and region selections are intentionally omitted; target values are kept in ignored local configuration. Unrelated shared resources are also omitted.
