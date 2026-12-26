@@ -181,7 +181,23 @@ not known, the assistant asks before searching. It remembers your confirmed
 choice for the recipient during the session; say if the recipient or preference
 changes. Product categories are discovered from the catalog when shopping,
 with a short-lived server cache. Previous searches remain available as labeled history until
-**Clear results** or session end. You can include a per-item budget, such as
+**Clear results** or session end; expand **Previous searches** to revisit them.
+Use each product card's toggle to add or remove it from the **Shortlist**, which
+shows selected catalog details and deduplicates products by catalog ID. Remove
+individual products or clear the shortlist separately; selections remain
+through later searches and **Clear results**, but only in browser memory for the
+current Shop the Look session. Ending/resetting the session or changing
+scenarios clears it. Shortlist state is not explicitly sent to the backend,
+tools or model, and is not persisted; displayed images use the existing backend
+image proxy. It is not a cart: selection does not reserve stock,
+promise availability or place an order.
+Use **Browse catalog** before or during a conversation to see and filter the
+available product types and indexed record counts. Counts are not live stock or
+purchase availability; the list is retrieved on demand from the catalog.
+**Search activity** shows the actual embedding and hybrid catalog-search steps,
+including failures, for the current request. Image embeddings use the whole
+shared frame; the agent may instead choose a text search.
+You can include a per-item budget, such as
 “trousers under 4,000 rupees,” and refine or clear it in conversation.
 Budget filtering supports INR per item; ambiguous or unsupported currencies
 require clarification, and no currency conversion is performed.
@@ -192,6 +208,12 @@ and stopping the camera prevents new captures. The app does not save frames.
 Search uses the whole frame and the requested item's description; it does not
 isolate objects, and matches are suggestions rather than guaranteed matches.
 Additional Azure services incur usage charges.
+Starting a shopping session also starts a nonblocking catalog-category refresh
+when the 60-second cache is stale. Concurrent lookups share that refresh;
+failures do not block session startup, but searches report unavailable catalog
+categories instead of inventing them.
+Optional local latency diagnostics and their limitations are described in the
+[shopping technical design](specs/shop-the-look/technical-design.md#5-presentation-and-contracts).
 
 Frankfurter rates are the latest available **reference rates**, not live executable trading rates. The public service is keyless but has no uptime guarantee. A failed or unavailable lookup is reported as an error rather than replaced with a fabricated rate. The tool accepts `base_currency` and `quote_currency` as uppercase three-letter currency codes.
 

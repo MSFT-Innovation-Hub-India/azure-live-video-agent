@@ -1,11 +1,15 @@
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 import { expect, test, type Page } from "@playwright/test";
-import type { ShopGroup } from "../../../src/scenarios/shop-the-look/presentation.ts";
+import type {
+  ShopGroup,
+  ShopPresentation,
+} from "../../../src/scenarios/shop-the-look/presentation.ts";
 
 declare global {
   interface Window {
     renderShopResults: (container: HTMLElement, groups: ShopGroup[]) => void;
+    shopPresentation: ShopPresentation;
   }
 }
 
@@ -46,7 +50,11 @@ test.beforeEach(async ({ page }) => {
   await page.addStyleTag({ content: css });
   await page.addScriptTag({
     type: "module",
-    content: `${source}\nwindow.renderShopResults = renderShopResults;`,
+    content: `${source}
+      window.renderShopResults = renderShopResults;
+      window.shopPresentation = createShopPresentation(
+        document.querySelector("main"), document.createElement("video"), async () => {}
+      );`,
   });
 });
 
@@ -227,4 +235,209 @@ test("allows keyboard scrolling of overflowing product rows", async ({
   await expect
     .poll(() => row.evaluate((element) => element.scrollLeft))
     .toBeGreaterThan(0);
+});
+
+async function event(page: Page, detail: unknown): Promise<void> {
+  await page.evaluate(
+    (value) => window.shopPresentation.handleEvent(value),
+    detail,
+  );
+}
+
+function activity(
+  requestId: string,
+  operationId: string,
+  stage: string,
+  status: string,
+) {
+  return { kind: "activity", requestId, operationId, stage, status };
+}
+
+test("narrates observed text and image search operations without inventing image work", async ({
+  page,
+}) => {
+  const indicator = page.locator(".shop-activity");
+  await expect(indicator).toBeEmpty();
+  await expect(indicator).toHaveAttribute("role", "status");
+  await expect(indicator).toHaveAttribute("aria-atomic", "true");
+  expect(
+    await indicator.evaluate(
+      (element) => element.getBoundingClientRect().height,
+    ),
+  ).toBe(0);
+  await event(page, { kind: "searching", requestId: "text", recipient: "Me" });
+  await event(page, activity("text", "v", "visual_text_embedding", "started"));
+  await event(page, activity("text", "t", "text_embedding", "started"));
+  await expect(indicator).toContainText(
+    "Visual-text embedding: 1 in progress.",
+  );
+  await expect(indicator).toContainText("Text embedding: 1 in progress.");
+  await expect(indicator).not.toContainText("Image embedding");
+  await event(
+    page,
+    activity("text", "v", "visual_text_embedding", "completed"),
+  );
+  await event(page, activity("text", "t", "text_embedding", "completed"));
+  await event(page, activity("text", "s", "catalog_search", "started"));
+  await event(page, activity("text", "s", "catalog_search", "completed"));
+  await expect(indicator).toContainText("Hybrid catalog search: 1 completed.");
+  await event(page, {
+    kind: "results",
+    requestId: "text",
+    recipient: "Me",
+    phase: "primary",
+    groups: [],
+  });
+  await event(page, activity("text", "companion", "catalog_search", "started"));
+  await expect(indicator).toContainText(
+    "Hybrid catalog search: 1 in progress, 1 completed.",
+  );
+  await event(
+    page,
+    activity("text", "companion", "catalog_search", "completed"),
+  );
+  await event(page, { kind: "complete", requestId: "text", recipient: "Me" });
+  await expect(indicator).toContainText("Text embedding: 1 completed.");
+
+  await event(page, { kind: "searching", requestId: "image", recipient: "Me" });
+  await expect(indicator).toBeEmpty();
+  await event(page, activity("text", "late", "image_embedding", "started"));
+  await expect(indicator).toBeEmpty();
+  await event(page, activity("image", "i", "image_embedding", "started"));
+  await event(page, activity("image", "v", "visual_text_embedding", "started"));
+  await expect(indicator).toContainText(
+    "Image embedding (whole frame): 1 in progress.",
+  );
+  await expect(indicator).toContainText(
+    "Visual-text embedding: 1 in progress.",
+  );
+  await event(page, activity("image", "i", "image_embedding", "completed"));
+  await expect(indicator).toContainText(
+    "Image embedding (whole frame): 1 completed.",
+  );
+});
+
+test("tracks concurrent repeated operations, rejecting stale, duplicate and malformed events", async ({
+  page,
+}) => {
+  const indicator = page.locator(".shop-activity");
+  await event(page, { kind: "searching", requestId: "r", recipient: "Me" });
+  await event(page, activity("r", "missing", "catalog_search", "completed"));
+  await event(page, activity("old", "x", "image_embedding", "started"));
+  await event(page, activity("r", "", "image_embedding", "started"));
+  await event(page, activity("r", "x", "unknown", "started"));
+  await event(page, activity("r", "x", "image_embedding", "waiting"));
+  await event(page, {
+    kind: "activity",
+    requestId: "r",
+    stage: "image_embedding",
+    status: "started",
+  });
+  await expect(indicator).toBeEmpty();
+  await event(page, activity("r", "one", "catalog_search", "started"));
+  await event(page, activity("r", "one", "catalog_search", "started"));
+  await event(page, activity("r", "one", "text_embedding", "completed"));
+  await event(page, activity("r", "two", "catalog_search", "started"));
+  await expect(indicator).toContainText(
+    "Hybrid catalog search: 2 in progress.",
+  );
+  await event(page, activity("r", "one", "catalog_search", "completed"));
+  await event(page, activity("r", "one", "catalog_search", "failed"));
+  await expect(indicator).toContainText(
+    "Hybrid catalog search: 1 in progress, 1 completed.",
+  );
+  await event(page, activity("r", "two", "catalog_search", "failed"));
+  await event(page, activity("r", "three", "catalog_search", "started"));
+  await expect(indicator).toContainText(
+    "Hybrid catalog search: 1 in progress, 1 completed, 1 failed.",
+  );
+  await event(page, { kind: "complete", requestId: "r", recipient: "Me" });
+  await expect(indicator).toContainText(
+    "1 completed, 1 failed, 1 outcome not reported",
+  );
+  const previous = await indicator.textContent();
+  await event(page, activity("r", "three", "catalog_search", "completed"));
+  await event(page, activity("r", "late", "image_embedding", "started"));
+  expect(await indicator.textContent()).toBe(previous);
+});
+
+test("bounds activity tracking and discloses omitted operations", async ({
+  page,
+}) => {
+  await event(page, { kind: "searching", requestId: "r", recipient: "Me" });
+  await page.evaluate(() => {
+    for (let index = 0; index < 65; index++)
+      window.shopPresentation.handleEvent({
+        kind: "activity",
+        requestId: "r",
+        operationId: `operation-${index}`,
+        stage: "catalog_search",
+        status: "started",
+      });
+  });
+  const indicator = page.locator(".shop-activity");
+  await expect(indicator).toContainText(
+    "Hybrid catalog search: 64 in progress.",
+  );
+  await expect(indicator).toContainText(
+    "Additional activity could not be displayed.",
+  );
+  await event(page, { kind: "searching", requestId: "next", recipient: "Me" });
+  await expect(indicator).toBeEmpty();
+});
+
+test("keeps activity through clear results and errors, and resets without moving focus or scroll", async ({
+  page,
+}) => {
+  await event(page, { kind: "searching", requestId: "r", recipient: "Me" });
+  await event(page, {
+    kind: "results",
+    requestId: "r",
+    recipient: "Me",
+    phase: "primary",
+    groups: [
+      {
+        label: "Hats",
+        inferred: false,
+        products: [{ id: "1", description: "Hat" }],
+      },
+    ],
+  });
+  await event(
+    page,
+    activity("r", "private-identifier", "text_embedding", "started"),
+  );
+  const clear = page.getByRole("button", { name: "Clear results" });
+  await clear.click();
+  const indicator = page.locator(".shop-activity");
+  await expect(indicator).toContainText("Text embedding: 1 in progress.");
+  const focus = page.locator(".shop-shortlist > summary");
+  await focus.focus();
+  await page.locator("main").evaluate((element) => {
+    element.style.minHeight = "2000px";
+  });
+  await page.evaluate(() => window.scrollTo(0, 100));
+  const top = await page.evaluate(() => window.scrollY);
+  await event(
+    page,
+    activity("r", "private-identifier", "text_embedding", "failed"),
+  );
+  await expect(indicator).toContainText("Text embedding: 1 failed.");
+  await expect(indicator).not.toContainText("private-identifier");
+  await expect(focus).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(top);
+  await event(page, {
+    kind: "error",
+    requestId: "r",
+    message: "Search unavailable.",
+  });
+  await event(page, { kind: "complete", requestId: "r", recipient: "Me" });
+  await expect(indicator).toContainText("Text embedding: 1 failed.");
+  await expect(page.locator(".shop-status")).toContainText(
+    "Search unavailable.",
+  );
+  await page.evaluate(() => window.shopPresentation.reset());
+  await expect(indicator).toBeEmpty();
+  await event(page, activity("r", "late", "image_embedding", "started"));
+  await expect(indicator).toBeEmpty();
 });

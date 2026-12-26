@@ -1,5 +1,8 @@
 import { createShopPresentation } from "../scenarios/shop-the-look/presentation.ts";
+import { createShopDiagnostics } from "../scenarios/shop-the-look/diagnostics.ts";
+import { createCatalogBrowser } from "../scenarios/shop-the-look/catalog-browser.ts";
 import "../scenarios/shop-the-look/presentation.css";
+import "../scenarios/shop-the-look/catalog-browser.css";
 import { createLiveQuestionsPage } from "../scenarios/live-questions/page.ts";
 import { createShopPage } from "../scenarios/shop-the-look/page.ts";
 import "../scenarios/live-questions/page.css";
@@ -35,6 +38,7 @@ export interface ScenarioView {
   cameraDisclosure?: string;
   reset(): void;
   handleEvent(event: unknown): void;
+  handleLiveEvent?(event: unknown): void;
   cameraChanged(): void;
 }
 
@@ -49,8 +53,30 @@ type ScenarioViewFactory = (context: ScenarioViewContext) => ScenarioView;
 const scenarioViews = new Map<string, ScenarioViewFactory>([
   [
     "shop-the-look",
-    ({ container, preview, provideCapture }) =>
-      createShopPresentation(container, preview, provideCapture),
+    ({ container, preview, provideCapture }) => {
+      const view = createShopPresentation(container, preview, provideCapture);
+      const catalog = createCatalogBrowser(container.ownerDocument);
+      container.insertBefore(
+        catalog.element,
+        container.querySelector(".shop-context"),
+      );
+      const diagnostics = createShopDiagnostics(
+        container,
+        new URLSearchParams(window.location.search).get("shopDiagnostics") ===
+          "1",
+      );
+      return {
+        ...view,
+        reset: () => {
+          diagnostics.reset();
+          catalog.reset();
+          view.reset();
+        },
+        handleEvent: (event) =>
+          diagnostics.scenarioEvent(event, () => view.handleEvent(event)),
+        handleLiveEvent: (event) => diagnostics.liveEvent(event),
+      };
+    },
   ],
 ]);
 

@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { Express } from "express";
 import type { ScenarioSummary } from "../shared/contracts.ts";
 import { liveQuestions } from "../scenarios/live-questions/index.ts";
 import { shopTheLook } from "../scenarios/shop-the-look/index.ts";
@@ -31,9 +32,15 @@ export interface Scenario extends ScenarioSummary {
   instructions: string;
   backendInstructions: string;
   tools: Tool[];
+  onSessionStart?: (signal: AbortSignal) => Promise<void>;
+  registerRoutes?: (app: Express) => void;
 }
 
 const scenarios: readonly Scenario[] = [liveQuestions, shopTheLook];
+
+export function registerScenarioRoutes(app: Express): void {
+  for (const scenario of scenarios) scenario.registerRoutes?.(app);
+}
 
 export function listScenarios(): ScenarioSummary[] {
   return scenarios.map(({ id, title, description, suggestions }) => ({

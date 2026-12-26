@@ -2,8 +2,10 @@ import {
   DefaultAzureCredential,
   ManagedIdentityCredential,
 } from "@azure/identity";
+import { createHash, randomUUID } from "node:crypto";
+import { performance } from "node:perf_hooks";
 import { z } from "zod";
-import { AppError } from "../../server/errors.ts";
+import { AppError, log } from "../../server/errors.ts";
 import {
   categoryFilter,
   departmentFilter,
@@ -75,6 +77,196 @@ const textVector = z.object({
     .length(1),
 });
 const searchResponse = z.object({ value: z.array(z.unknown()).max(20) });
+type CatalogStage =
+  | "cognitive_auth"
+  | "search_auth"
+  | "vision_image_vectorization"
+  | "vision_text_vectorization"
+  | "text_vectorization"
+  | "search";
+type StageOutcome = "success" | "failure" | "cancelled";
+
+export type CatalogActivity = {
+  operationId: string;
+  stage:
+    | "image_embedding"
+    | "visual_text_embedding"
+    | "text_embedding"
+    | "catalog_search";
+  status: "started" | "completed" | "failed";
+};
+
+type SharedWork<T> = {
+  promise: Promise<T>;
+  controller: AbortController;
+  waiters: number;
+  settled: boolean;
+  value?: T;
+};
+
+export interface CatalogSearchScope {
+  operationId: string;
+  onActivity?: (activity: CatalogActivity) => void;
+  textVectors: Map<string, SharedWork<number[]>>;
+  imageVectors: Map<string, SharedWork<number[]>>;
+  credentials: Map<string, DefaultAzureCredential | ManagedIdentityCredential>;
+  tokens: Map<
+    string,
+    SharedWork<{ token: string; expiresOnTimestamp: number }>
+  >;
+}
+
+export function createCatalogSearchScope(
+  onActivity?: (activity: CatalogActivity) => void,
+): CatalogSearchScope {
+  return {
+    operationId: randomUUID(),
+    onActivity,
+    textVectors: new Map(),
+    imageVectors: new Map(),
+    credentials: new Map(),
+    tokens: new Map(),
+  };
+}
+
+function recordStage(
+  stage: CatalogStage,
+  started: number,
+  outcome: StageOutcome,
+  operationId: string,
+): void {
+  try {
+    log("shop.catalog.stage", {
+      stage,
+      durationMs: Math.max(0, performance.now() - started),
+      outcome,
+      operationId,
+    });
+  } catch {
+    try {
+      console.error("shop.catalog.stage logging failed");
+    } catch {
+      // Logging failures must not change search behavior.
+    }
+  }
+}
+
+async function measured<T>(
+  stage: CatalogStage,
+  signal: AbortSignal,
+  operationId: string,
+  operation: () => Promise<T>,
+  onActivity?: (activity: CatalogActivity) => void,
+): Promise<T> {
+  const started = performance.now();
+  const activityStage: CatalogActivity["stage"] | undefined =
+    stage === "vision_image_vectorization"
+      ? "image_embedding"
+      : stage === "vision_text_vectorization"
+        ? "visual_text_embedding"
+        : stage === "text_vectorization"
+          ? "text_embedding"
+          : stage === "search"
+            ? "catalog_search"
+            : undefined;
+  const activityId = onActivity && activityStage ? randomUUID() : undefined;
+  const notify = (status: CatalogActivity["status"]) => {
+    if (!onActivity || !activityStage || !activityId) return;
+    try {
+      onActivity({ operationId: activityId, stage: activityStage, status });
+    } catch {
+      console.error("Shop search activity delivery failed.");
+    }
+  };
+  notify("started");
+  try {
+    const result = await operation();
+    recordStage(stage, started, "success", operationId);
+    notify("completed");
+    return result;
+  } catch (error) {
+    recordStage(
+      stage,
+      started,
+      signal.aborted ? "cancelled" : "failure",
+      operationId,
+    );
+    notify("failed");
+    throw error;
+  }
+}
+
+function memoizedWork<T>(
+  cache: Map<string, SharedWork<T>> | undefined,
+  key: string,
+  signal: AbortSignal,
+  stage: CatalogStage,
+  operationId: string,
+  operation: (signal: AbortSignal) => Promise<T>,
+  onActivity?: (activity: CatalogActivity) => void,
+  canReuse: (value: T) => boolean = () => true,
+): Promise<T> {
+  if (signal.aborted) return Promise.reject(cancelled(signal));
+  if (!cache)
+    return measured(
+      stage,
+      signal,
+      operationId,
+      () => operation(signal),
+      onActivity,
+    );
+  let work = cache.get(key);
+  if (work?.settled && work.value !== undefined && !canReuse(work.value)) {
+    cache.delete(key);
+    work = undefined;
+  }
+  if (!work) {
+    const controller = new AbortController();
+    const workSignal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(20_000),
+    ]);
+    work = {
+      controller,
+      waiters: 0,
+      settled: false,
+      promise: measured(
+        stage,
+        workSignal,
+        operationId,
+        () => operation(workSignal),
+        onActivity,
+      ),
+    };
+    cache.set(key, work);
+    const entry = work;
+    void entry.promise.then(
+      (value) => {
+        entry.settled = true;
+        entry.value = value;
+      },
+      () => {
+        entry.settled = true;
+        if (cache.get(key) === entry) cache.delete(key);
+      },
+    );
+  }
+  const entry = work;
+  entry.waiters++;
+  return withAbort(entry.promise, signal).finally(() => {
+    entry.waiters--;
+    if (!entry.settled && entry.waiters === 0) {
+      if (cache.get(key) === entry) cache.delete(key);
+      entry.controller.abort();
+    }
+  });
+}
+
+function imageKey(image: Uint8Array, vectorizeUrl: string): string {
+  const fingerprint = createHash("sha256").update(image).digest("hex");
+  return JSON.stringify([vectorizeUrl, fingerprint]);
+}
+
 const productSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9]{1,64}$/),
   description: z.string().max(maxResponseBytes).nullish(),
@@ -329,6 +521,7 @@ export async function searchCatalog(
   input: CatalogQuery,
   image?: Uint8Array,
   signal?: AbortSignal,
+  scope?: CatalogSearchScope,
 ): Promise<CatalogItem[]> {
   const parsed = querySchema.safeParse(input);
   if (
@@ -380,27 +573,55 @@ export async function searchCatalog(
           /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/,
         )
       : "";
-  const deadline = AbortSignal.any(
-    signal
-      ? [signal, AbortSignal.timeout(20_000)]
-      : [AbortSignal.timeout(20_000)],
-  );
+  const controller = new AbortController();
+  const deadline = AbortSignal.any([
+    controller.signal,
+    ...(signal ? [signal] : []),
+    AbortSignal.timeout(20_000),
+  ]);
+  const operationId = scope?.operationId ?? randomUUID();
   if (deadline.aborted) throw cancelled(deadline);
+  const identity = process.env.AZURE_CLIENT_ID ?? "";
   let credential: DefaultAzureCredential | ManagedIdentityCredential;
   try {
-    credential = process.env.AZURE_CLIENT_ID
-      ? new ManagedIdentityCredential({ clientId: process.env.AZURE_CLIENT_ID })
-      : new DefaultAzureCredential();
+    const existing = scope?.credentials.get(identity);
+    credential =
+      existing ??
+      (identity
+        ? new ManagedIdentityCredential({ clientId: identity })
+        : new DefaultAzureCredential());
+    if (!existing) scope?.credentials.set(identity, credential);
   } catch {
     throw new AppError(503, "shop_identity", "Catalog authentication failed.");
   }
-  async function token(scope: string): Promise<string> {
+  async function token(
+    resourceScope: string,
+    stage: "cognitive_auth" | "search_auth",
+  ): Promise<string> {
     try {
-      const access = await withAbort(
-        credential.getToken(scope, { abortSignal: deadline }),
+      const usable = (access: { token: string; expiresOnTimestamp: number }) =>
+        typeof access.token === "string" &&
+        access.token.length > 0 &&
+        Number.isFinite(access.expiresOnTimestamp) &&
+        access.expiresOnTimestamp > Date.now() + 20_000;
+      const access = await memoizedWork(
+        scope?.tokens,
+        JSON.stringify([identity, resourceScope]),
         deadline,
+        stage,
+        operationId,
+        async (workSignal) => {
+          const result = await withAbort(
+            credential.getToken(resourceScope, { abortSignal: workSignal }),
+            workSignal,
+          );
+          if (!result || !usable(result)) throw new Error();
+          return result;
+        },
+        undefined,
+        usable,
       );
-      if (!access?.token) throw new Error();
+      if (!usable(access)) throw new Error();
       return access.token;
     } catch {
       if (deadline.aborted) throw cancelled(deadline);
@@ -411,112 +632,161 @@ export async function searchCatalog(
       );
     }
   }
-  const cognitiveToken = await token(cognitiveScope);
-  const visionUrl = `${vision}/computervision/retrieval:vectorize${query.mode === "text" ? "Text" : "Image"}?api-version=2024-02-01&model-version=${visionModel}`;
-  const visionBody =
-    query.mode === "text"
-      ? JSON.stringify({ text: query.query })
-      : new Uint8Array(image!).buffer;
-  const visionResult = visionVector.safeParse(
-    await request(
-      visionUrl,
-      visionBody,
-      query.mode === "text" ? "application/json" : "application/octet-stream",
-      cognitiveToken,
+  try {
+    const [cognitiveToken, searchToken] = await Promise.all([
+      token(cognitiveScope, "cognitive_auth"),
+      token(searchScope, "search_auth"),
+    ]);
+    const visionUrl = `${vision}/computervision/retrieval:vectorizeImage?api-version=2024-02-01&model-version=${visionModel}`;
+    const imageTarget =
+      query.mode === "image"
+        ? [query.query, query.category.value].filter(Boolean).join(" ")
+        : "";
+    const vectorWork: Promise<number[]>[] = [];
+    const vectorFields: string[] = [];
+    if (query.mode === "image") {
+      const vectorKey = imageKey(image!, visionUrl);
+      vectorWork.push(
+        memoizedWork(
+          scope?.imageVectors,
+          vectorKey,
+          deadline,
+          "vision_image_vectorization",
+          operationId,
+          async (workSignal) => {
+            const result = visionVector.safeParse(
+              await request(
+                visionUrl,
+                new Uint8Array(image!).buffer,
+                "application/octet-stream",
+                cognitiveToken,
+                workSignal,
+              ),
+            );
+            if (!result.success)
+              throw new AppError(
+                502,
+                "shop_embedding",
+                "Vision returned an incompatible embedding.",
+              );
+            return result.data.vector;
+          },
+          scope?.onActivity,
+        ),
+      );
+      vectorFields.push("imageVector");
+    }
+    if (imageTarget || query.mode === "text") {
+      const target = imageTarget || query.query;
+      const vectorizeTextUrl = `${vision}/computervision/retrieval:vectorizeText?api-version=2024-02-01&model-version=${visionModel}`;
+      vectorWork.push(
+        memoizedWork(
+          scope?.textVectors,
+          JSON.stringify(["vision-text", vectorizeTextUrl, target]),
+          deadline,
+          "vision_text_vectorization",
+          operationId,
+          async (workSignal) => {
+            const result = visionVector.safeParse(
+              await request(
+                vectorizeTextUrl,
+                JSON.stringify({ text: target }),
+                "application/json",
+                cognitiveToken,
+                workSignal,
+              ),
+            );
+            if (!result.success)
+              throw new AppError(
+                502,
+                "shop_embedding",
+                "Vision returned an incompatible embedding.",
+              );
+            return result.data.vector;
+          },
+          scope?.onActivity,
+        ),
+      );
+      vectorFields.push("imageVector");
+    }
+    if (query.mode === "text") {
+      const base = foundry.endsWith("/openai/v1")
+        ? foundry
+        : `${foundry}/openai/v1`;
+      const embedUrl = `${base}/embeddings`;
+      const embedBody = JSON.stringify({
+        model: deployment,
+        input: [query.query],
+        dimensions: 1536,
+      });
+      vectorWork.push(
+        memoizedWork(
+          scope?.textVectors,
+          JSON.stringify(["text", embedUrl, deployment, query.query]),
+          deadline,
+          "text_vectorization",
+          operationId,
+          async (workSignal) => {
+            const result = textVector.safeParse(
+              await request(
+                embedUrl,
+                embedBody,
+                "application/json",
+                cognitiveToken,
+                workSignal,
+              ),
+            );
+            if (!result.success)
+              throw new AppError(
+                502,
+                "shop_embedding",
+                "Text embedding returned an incompatible vector.",
+              );
+            return result.data.data[0]!.embedding;
+          },
+          scope?.onActivity,
+        ),
+      );
+      vectorFields.push("textVector");
+    }
+    const vectors = (await Promise.all(vectorWork)).map((vector, index) => ({
+      kind: "vector",
+      vector,
+      fields: vectorFields[index]!,
+      k: 50,
+    }));
+    const body = {
+      top: 20,
+      select:
+        "id,productDisplayName,description,articleType,subCategory,masterCategory,gender,imageUrl,price,currency",
+      filter: `${categoryFilter(query.category)} and ${departmentFilter(query.department, query.includeUnisex)}${query.priceConstraint ? ` and ${priceFilter(query.priceConstraint)}` : ""}`,
+      vectorFilterMode: "preFilter",
+      ...((query.mode === "image" ? imageTarget : query.query)
+        ? { search: query.mode === "image" ? imageTarget : query.query }
+        : {}),
+      vectorQueries: vectors,
+    };
+    return await measured(
+      "search",
       deadline,
-    ),
-  );
-  if (!visionResult.success)
-    throw new AppError(
-      502,
-      "shop_embedding",
-      "Vision returned an incompatible embedding.",
+      operationId,
+      async () =>
+        mapProducts(
+          await request(
+            `${search}/indexes/${index}/docs/search?api-version=2024-07-01`,
+            JSON.stringify(body),
+            "application/json",
+            searchToken,
+            deadline,
+          ),
+          host,
+          query as CatalogQuery,
+        ),
+      scope?.onActivity,
     );
-  const vectors = [
-    {
-      kind: "vector",
-      vector: visionResult.data.vector,
-      fields: "imageVector",
-      k: 50,
-    },
-  ];
-  const imageTarget =
-    query.mode === "image"
-      ? [query.query, query.category.value].filter(Boolean).join(" ")
-      : "";
-  if (imageTarget) {
-    const targetResult = visionVector.safeParse(
-      await request(
-        `${vision}/computervision/retrieval:vectorizeText?api-version=2024-02-01&model-version=${visionModel}`,
-        JSON.stringify({ text: imageTarget }),
-        "application/json",
-        cognitiveToken,
-        deadline,
-      ),
-    );
-    if (!targetResult.success)
-      throw new AppError(
-        502,
-        "shop_embedding",
-        "Vision returned an incompatible embedding.",
-      );
-    vectors.push({
-      kind: "vector",
-      vector: targetResult.data.vector,
-      fields: "imageVector",
-      k: 50,
-    });
+  } finally {
+    controller.abort();
   }
-  if (query.mode === "text") {
-    const base = foundry.endsWith("/openai/v1")
-      ? foundry
-      : `${foundry}/openai/v1`;
-    const embedded = textVector.safeParse(
-      await request(
-        `${base}/embeddings`,
-        JSON.stringify({
-          model: deployment,
-          input: [query.query],
-          dimensions: 1536,
-        }),
-        "application/json",
-        cognitiveToken,
-        deadline,
-      ),
-    );
-    if (!embedded.success)
-      throw new AppError(
-        502,
-        "shop_embedding",
-        "Text embedding returned an incompatible vector.",
-      );
-    vectors.push({
-      kind: "vector",
-      vector: embedded.data.data[0]!.embedding,
-      fields: "textVector",
-      k: 50,
-    });
-  }
-  const searchToken = await token(searchScope);
-  const body = {
-    top: 20,
-    select:
-      "id,productDisplayName,description,articleType,subCategory,masterCategory,gender,imageUrl,price,currency",
-    filter: `${categoryFilter(query.category)} and ${departmentFilter(query.department, query.includeUnisex)}${query.priceConstraint ? ` and ${priceFilter(query.priceConstraint)}` : ""}`,
-    vectorFilterMode: "preFilter",
-    ...((query.mode === "image" ? imageTarget : query.query)
-      ? { search: query.mode === "image" ? imageTarget : query.query }
-      : {}),
-    vectorQueries: vectors,
-  };
-  const result = await request(
-    `${search}/indexes/${index}/docs/search?api-version=2024-07-01`,
-    JSON.stringify(body),
-    "application/json",
-    searchToken,
-    deadline,
-  );
-  return mapProducts(result, host, query as CatalogQuery);
 }
 
 export function catalogTaxonomyKey(): string {

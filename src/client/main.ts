@@ -154,7 +154,9 @@ function installSession(config: Bootstrap, current: number): void {
       else if (navigating && current === generation - 1) closingOutcome = next;
     },
     event: (event) => {
-      if (isCurrent() && transcripts.append(event)) renderCaptions();
+      if (!isCurrent()) return;
+      scenarioView?.handleLiveEvent?.(event);
+      if (transcripts.append(event)) renderCaptions();
     },
     notice: (notice) => {
       if (!isCurrent()) return;

@@ -12,6 +12,7 @@ vi.mock("../../src/scenarios/shop-the-look/catalog.ts", () => ({
 
 import {
   getTaxonomy,
+  getCatalogArticles,
   resolveCategory,
   type CatalogTaxonomy,
 } from "../../src/scenarios/shop-the-look/taxonomy.ts";
@@ -58,6 +59,7 @@ function provider(data: CatalogTaxonomy = taxonomy) {
 
 let key = 0;
 beforeEach(() => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
   catalog.request.mockReset();
   catalog.create
     .mockReset()
@@ -74,6 +76,382 @@ afterEach(() => {
 });
 
 describe("dynamic catalog taxonomy", () => {
+  it("shares counted global articles with taxonomy without sending counts to tools", async () => {
+    catalog.request.mockImplementationOnce(async () => ({
+      "@search.facets": {
+        masterCategory: taxonomy.masterCategory.map((value) => ({
+          value,
+          count: 1,
+        })),
+        subCategory: taxonomy.subCategory.map((value) => ({ value, count: 1 })),
+        articleType: [
+          { value: "Tshirts", count: 7070 },
+          { value: "Future Garments", count: 2 },
+        ],
+      },
+    }));
+    const [articles, categories] = await Promise.all([
+      getCatalogArticles(),
+      getTaxonomy(),
+    ]);
+    expect(articles).toEqual({
+      articleTypes: [
+        { name: "Future Garments", count: 2 },
+        { name: "Tshirts", count: 7070 },
+      ],
+    });
+    expect(categories.articleType).toEqual(["Future Garments", "Tshirts"]);
+    expect(JSON.stringify(categories)).not.toContain("count");
+    expect(catalog.create).toHaveBeenCalledOnce();
+    articles.articleTypes[0]!.count = 999;
+    expect((await getCatalogArticles()).articleTypes[0]!.count).toBe(2);
+    expect(catalog.request.mock.calls[0]![0]).not.toHaveProperty("filter");
+  });
+
+  it("isolates browsing cancellation from an active taxonomy consumer", async () => {
+    let release!: (value: unknown) => void;
+    let providerSignal!: AbortSignal;
+    catalog.request.mockImplementationOnce((_body, signal: AbortSignal) => {
+      providerSignal = signal;
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    });
+    const browser = new AbortController();
+    const browsing = getCatalogArticles(browser.signal);
+    const cancelled = expect(browsing).rejects.toMatchObject({
+      code: "shop_cancelled",
+    });
+    const tool = getTaxonomy();
+    await vi.waitFor(() => expect(release).toBeDefined());
+    browser.abort();
+    await cancelled;
+    expect(providerSignal.aborted).toBe(false);
+    release(
+      facets({
+        masterCategory: taxonomy.masterCategory,
+        subCategory: taxonomy.subCategory,
+        articleType: taxonomy.articleType,
+      }),
+    );
+    await expect(tool).resolves.toHaveProperty(
+      "articleType",
+      expect.any(Array),
+    );
+    await expect(getCatalogArticles()).resolves.toHaveProperty("articleTypes");
+    expect(catalog.create).toHaveBeenCalledOnce();
+  });
+
+  it("expires counts after 60 seconds, fails closed and obtains fresh counts on retry", async () => {
+    let now = 1_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    await getCatalogArticles();
+    now += 60_001;
+    catalog.request.mockRejectedValueOnce(new Error("private failure"));
+    await expect(getCatalogArticles()).rejects.toMatchObject({
+      code: "shop_taxonomy",
+    });
+    catalog.request.mockImplementationOnce(async () => ({
+      "@search.facets": {
+        masterCategory: taxonomy.masterCategory.map((value) => ({
+          value,
+          count: 1,
+        })),
+        subCategory: taxonomy.subCategory.map((value) => ({ value, count: 1 })),
+        articleType: [{ value: "Changed Article", count: 35 }],
+      },
+    }));
+    await expect(getCatalogArticles()).resolves.toEqual({
+      articleTypes: [{ name: "Changed Article", count: 35 }],
+    });
+    expect(catalog.create).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([undefined, null, 0, -1, 1.5, "7070", Number.MAX_SAFE_INTEGER + 1])(
+    "rejects missing or invalid article counts (%s) without caching success",
+    async (count) => {
+      catalog.request.mockResolvedValueOnce({
+        "@search.facets": {
+          masterCategory: [{ value: "Apparel", count: 1 }],
+          subCategory: [{ value: "Topwear", count: 1 }],
+          articleType: [{ value: "Tshirts", count }],
+        },
+      });
+      await expect(getCatalogArticles()).rejects.toMatchObject({
+        code: "shop_taxonomy",
+      });
+      await expect(getCatalogArticles()).resolves.toHaveProperty(
+        "articleTypes",
+      );
+      expect(catalog.create).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("bounds waiters without starting duplicate work and permits retry", async () => {
+    let release!: (value: unknown) => void;
+    catalog.request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const requests = Array.from({ length: 64 }, () => getTaxonomy());
+    await expect(getTaxonomy()).rejects.toMatchObject({
+      status: 429,
+      code: "shop_busy",
+    });
+    await vi.waitFor(() => expect(release).toBeDefined());
+    expect(catalog.create).toHaveBeenCalledOnce();
+    release(
+      facets({
+        masterCategory: taxonomy.masterCategory,
+        subCategory: taxonomy.subCategory,
+        articleType: taxonomy.articleType,
+      }),
+    );
+    await Promise.all(requests);
+    await expect(getCatalogArticles()).resolves.toHaveProperty("articleTypes");
+  });
+
+  it("reserves shared capacity for tools and releases browser slots on cancellation", async () => {
+    let release!: (value: unknown) => void;
+    let providerSignal!: AbortSignal;
+    catalog.request.mockImplementationOnce((_body, signal: AbortSignal) => {
+      providerSignal = signal;
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    });
+    const controller = new AbortController();
+    const first = getCatalogArticles(controller.signal);
+    const cancelled = expect(first).rejects.toMatchObject({
+      code: "shop_cancelled",
+    });
+    const browsers = Array.from({ length: 7 }, () => getCatalogArticles());
+    await expect(getCatalogArticles()).rejects.toMatchObject({
+      status: 429,
+      code: "shop_busy",
+    });
+    await expect(getCatalogArticles(AbortSignal.abort())).rejects.toMatchObject(
+      {
+        code: "shop_cancelled",
+      },
+    );
+    const tool = getTaxonomy();
+    await vi.waitFor(() => expect(release).toBeDefined());
+    controller.abort();
+    await cancelled;
+    expect(providerSignal.aborted).toBe(false);
+    const retry = getCatalogArticles();
+    release(
+      facets({
+        masterCategory: taxonomy.masterCategory,
+        subCategory: taxonomy.subCategory,
+        articleType: taxonomy.articleType,
+      }),
+    );
+    await Promise.all([...browsers, retry]);
+    await expect(tool).resolves.toHaveProperty(
+      "articleType",
+      expect.any(Array),
+    );
+    expect(catalog.create).toHaveBeenCalledOnce();
+    await expect(getCatalogArticles()).resolves.toHaveProperty("articleTypes");
+  });
+
+  it("releases all browser slots after a shared refresh failure for retry", async () => {
+    catalog.request.mockRejectedValueOnce(
+      new Error("private provider failure"),
+    );
+    await Promise.all(
+      Array.from({ length: 8 }, () =>
+        expect(getCatalogArticles()).rejects.toMatchObject({
+          code: "shop_taxonomy",
+        }),
+      ),
+    );
+    expect(catalog.create).toHaveBeenCalledOnce();
+    await Promise.all(
+      Array.from({ length: 8 }, () =>
+        expect(getCatalogArticles()).resolves.toHaveProperty("articleTypes"),
+      ),
+    );
+    expect(catalog.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("times out even an uncooperative adapter, ignores late success and retries", async () => {
+    const timeout = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(timeout.signal);
+    let release!: (value: unknown) => void;
+    catalog.request.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const pending = getCatalogArticles();
+    const rejected = expect(pending).rejects.toMatchObject({
+      status: 504,
+      code: "shop_timeout",
+    });
+    await vi.waitFor(() => expect(release).toBeDefined());
+    timeout.abort();
+    await rejected;
+    release(
+      facets({
+        masterCategory: taxonomy.masterCategory,
+        subCategory: taxonomy.subCategory,
+        articleType: ["Late Article"],
+      }),
+    );
+    expect((await getCatalogArticles()).articleTypes).not.toContainEqual({
+      name: "Late Article",
+      count: 1,
+    });
+    expect(catalog.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("coalesces concurrent refreshes and isolates caller cancellation and returned values", async () => {
+    let release: ((value: unknown) => void) | undefined;
+    let providerSignal: AbortSignal | undefined;
+    catalog.request.mockImplementationOnce((_body, signal: AbortSignal) => {
+      providerSignal = signal;
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    });
+    const first = new AbortController();
+    const second = new AbortController();
+    const cancelled = getTaxonomy(first.signal);
+    const cancelledResult = expect(cancelled).rejects.toMatchObject({
+      code: "shop_cancelled",
+    });
+    const active = getTaxonomy(second.signal);
+    await vi.waitFor(() => expect(release).toBeDefined());
+    expect(catalog.create).toHaveBeenCalledOnce();
+    first.abort();
+    await cancelledResult;
+    expect(providerSignal?.aborted).toBe(false);
+    release!(
+      facets({
+        masterCategory: taxonomy.masterCategory,
+        subCategory: taxonomy.subCategory,
+        articleType: taxonomy.articleType,
+      }),
+    );
+    const result = await active;
+    expect(catalog.request).toHaveBeenCalledTimes(4);
+    result.articleType.push("injected");
+    expect((await getTaxonomy()).articleType).not.toContain("injected");
+    expect(catalog.create).toHaveBeenCalledOnce();
+  });
+
+  it("aborts shared refresh after all consumers leave and ignores late responses", async () => {
+    let release: ((value: unknown) => void) | undefined;
+    let providerSignal: AbortSignal | undefined;
+    catalog.request.mockImplementationOnce((_body, signal: AbortSignal) => {
+      providerSignal = signal;
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    });
+    const first = new AbortController();
+    const second = new AbortController();
+    const pending = [getTaxonomy(first.signal), getTaxonomy(second.signal)];
+    const results = Promise.all(
+      pending.map((work) =>
+        expect(work).rejects.toMatchObject({ code: "shop_cancelled" }),
+      ),
+    );
+    await vi.waitFor(() => expect(release).toBeDefined());
+    first.abort();
+    second.abort();
+    await results;
+    expect(providerSignal?.aborted).toBe(true);
+    release!(
+      facets({
+        masterCategory: taxonomy.masterCategory,
+        subCategory: taxonomy.subCategory,
+        articleType: taxonomy.articleType,
+      }),
+    );
+    await getTaxonomy();
+    expect(catalog.create).toHaveBeenCalledTimes(2);
+    expect(catalog.request).toHaveBeenCalledTimes(5);
+  });
+
+  it("shares refresh failure without caching it and retries normally", async () => {
+    let rejectRefresh: ((error: Error) => void) | undefined;
+    catalog.request.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectRefresh = reject;
+        }),
+    );
+    const pending = [getTaxonomy(), getTaxonomy()];
+    const results = Promise.all(
+      pending.map((work) =>
+        expect(work).rejects.toMatchObject({ code: "shop_taxonomy" }),
+      ),
+    );
+    await vi.waitFor(() => expect(rejectRefresh).toBeDefined());
+    rejectRefresh!(new Error("private provider details"));
+    await results;
+    expect(catalog.create).toHaveBeenCalledOnce();
+    await getTaxonomy();
+    expect(catalog.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports logging failures without changing taxonomy results", async () => {
+    vi.mocked(console.log).mockImplementation(() => {
+      throw new Error("private diagnostic detail");
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(getTaxonomy()).resolves.toMatchObject({
+      masterCategory: expect.any(Array),
+    });
+    expect(error).toHaveBeenCalledWith("shop.catalog.stage logging failed");
+    expect(JSON.stringify(error.mock.calls)).not.toContain("private");
+  });
+
+  it("logs cache and refresh outcomes with only fixed stage fields", async () => {
+    const operationId = "ephemeral-test-operation";
+    await getTaxonomy(undefined, operationId);
+    await getTaxonomy(undefined, operationId);
+    catalog.key.mockReturnValue("failed-refresh");
+    catalog.request.mockRejectedValue(new Error("private filter details"));
+    await expect(getTaxonomy(undefined, operationId)).rejects.toMatchObject({
+      code: "shop_taxonomy",
+    });
+    await expect(
+      getTaxonomy(AbortSignal.abort(), operationId),
+    ).rejects.toMatchObject({
+      code: "shop_cancelled",
+    });
+
+    const events = vi
+      .mocked(console.log)
+      .mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(events.map((event) => [event.stage, event.outcome])).toEqual(
+      expect.arrayContaining([
+        ["taxonomy_cache_miss", "success"],
+        ["taxonomy_refresh", "success"],
+        ["taxonomy_cache_hit", "success"],
+        ["taxonomy_refresh", "failure"],
+        ["taxonomy_cache_lookup", "cancelled"],
+      ]),
+    );
+    for (const event of events) {
+      expect(Object.keys(event).sort()).toEqual(
+        ["durationMs", "event", "operationId", "outcome", "stage"].sort(),
+      );
+      expect(event.event).toBe("shop.catalog.stage");
+      expect(typeof event.durationMs).toBe("number");
+      expect(event.operationId).toBe(operationId);
+    }
+    expect(JSON.stringify(events)).not.toContain("private filter details");
+  });
+
   it("returns observed facets and filtered parent-child relationships without documents or embeddings", async () => {
     const result = await getTaxonomy();
     expect(result).toEqual({
@@ -132,12 +510,16 @@ describe("dynamic catalog taxonomy", () => {
     const labels = Array.from({ length: 1000 }, (_, i) => `Type ${i}`);
     provider({ ...taxonomy, articleType: labels });
     expect((await getTaxonomy()).articleType).toHaveLength(1000);
+    expect((await getCatalogArticles()).articleTypes).toHaveLength(1000);
     catalog.key.mockReturnValue("sentinel");
     provider({ ...taxonomy, articleType: [...labels, "Overflow"] });
     await expect(getTaxonomy()).rejects.toMatchObject({
       code: "shop_taxonomy",
     });
-    expect(catalog.request).toHaveBeenCalledTimes(5);
+    await expect(getCatalogArticles()).rejects.toMatchObject({
+      code: "shop_taxonomy",
+    });
+    expect(catalog.request).toHaveBeenCalledTimes(6);
   });
 
   it.each([
@@ -174,6 +556,14 @@ describe("dynamic catalog taxonomy", () => {
         articleType: ["Jackets"],
       }),
       "@odata.nextLink": "next",
+    },
+    {
+      ...facets({
+        masterCategory: ["Apparel"],
+        subCategory: ["Topwear"],
+        articleType: ["Jackets"],
+      }),
+      "@search.nextPageParameters": {},
     },
     { "@search.facets": { masterCategory: [{ value: "Apparel", count: -1 }] } },
     {

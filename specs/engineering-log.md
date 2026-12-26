@@ -573,3 +573,106 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
   Measure privacy-safe stage durations on cold and warm runs before prioritizing
   parallelization, request-scoped reuse or taxonomy warming. Earlier grounded
   speech needs provider-validated continuation and cancellation behavior.
+
+### Shop synthetic latency checks
+
+- Two bounded synthetic text-shopping runs after adding stage timings both
+  completed. First primary cards reached the DOM about 8.8 and 10.0 seconds
+  after the search notice; complete notices took about 15.7 and 18.5 seconds.
+  The first output-caption deltas after completion arrived about 1.9 and
+  3.9 seconds later. Caption deltas are not proof of audible playback.
+- Each run performed a taxonomy refresh, taking about 4.6 and 8.7 seconds;
+  neither establishes a warm-cache comparison. On this local configuration,
+  individual cognitive and Search token acquisitions took roughly 2.9–3.8
+  seconds each, including repeated acquisitions for a later category query.
+  These small, synthetic samples are diagnostic evidence, not an SLA or a
+  before/after performance benchmark. No raw captions, images, identifiers or
+  endpoint settings are recorded here.
+- After request-scoped token reuse and parallel authentication, two synthetic
+  text runs reached first cards in about 6.7 and 13.6 seconds. The slower run
+  refreshed taxonomy during the search after an earlier cached lookup; the
+  refresh alone took about 5.7 seconds. This is too small and variable a sample
+  for an improvement claim. Two synthetic image runs produced one successful
+  automatic-frame search; the other completed taxonomy discovery but did not
+  initiate a search within the test timeout. Its cause is not established.
+- Nonblocking Shop-session taxonomy warming now shares refreshes across callers
+  and keeps the existing 60-second freshness and fail-closed behavior. In two
+  subsequent text runs, first-card DOM insertion took about 6.2 and 6.0 seconds
+  after search notice; caption-to-notice took about 2.1 and 10.6 seconds. The
+  first run used prewarmed taxonomy, while the second warm cache expired before
+  its taxonomy tool call and refreshed for about 9.8 seconds. Completion-to-next
+  output-caption delta took about 4.2 and 4.1 seconds. These are small synthetic
+  samples, not evidence of audible playback, a latency guarantee or a controlled
+  improvement.
+- With a revised synthetic camera request explicitly naming the recipient, two
+  further live runs returned products but the model delegated text searches
+  instead of submitting a camera frame, so the image-path assertions failed.
+  The earlier timeout and these mode-selection failures are unresolved; synthetic
+  browser tests verify the automatic-frame mechanics, not the model's choice
+  or visual relevance. Do not equate product results with verified image search.
+- Two subagents handled the shopping UI/browser tests and backend search
+  optimization/taxonomy warming respectively; the integration also added
+  privacy-limited diagnostics and reviewed the asynchronous warmup failure path.
+
+### Shop session shortlist
+
+- Added product selection and a separate, bounded in-memory shortlist to the
+  shopping view. Product IDs deduplicate across current and earlier results;
+  toggles stay synchronized, and individual removal and clearing are distinct
+  from clearing search results. The list resets with the session or scenario
+  and does not create an order or send selection state to the server or model.
+  Displayed product images continue to use the existing backend image proxy.
+- Browser coverage exercises keyboard controls, focus across progressive
+  results, secondary and historical products, duplicate IDs, session and
+  scenario cleanup, and absence of browser-storage changes or selection
+  requests in the tested no-image flow. The shortlist is an exploratory UI,
+  not verified pricing, stock, checkout or purchase integration.
+- The initial full browser run exposed a keyboard-order assertion that
+  preceded the new shortlist control. Updated the assertion to verify the
+  shortlist summary and the following results control are reachable in order;
+  the subsequent full browser run passed all 35 cases. The build, formatting
+  check and 262 unit/integration cases also passed.
+- One subagent owned scenario requirements, design and README updates while
+  the lead implemented and verified the shopping interface and tests.
+
+### Shop catalog discovery
+
+- Added an optional, searchable product-type overlay that loads catalog-wide
+  article facets and counts on demand before or during a session. Counts
+  represent indexed records, not live stock. They use the existing 60-second
+  taxonomy cache; invalid, incomplete or excessive responses fail visibly
+  instead of falling back to a hard-coded list.
+- Scenario routes are registered through the trusted server registry. During
+  integration, mixed-case API paths were found to bypass a case-sensitive
+  middleware check; the check now matches Express routing, including owner,
+  host, origin and no-store handling. A separate eight-waiter limit for catalog
+  browsing preserves shared refresh capacity for shopping tools.
+- A read-only probe through bootstrap and the new endpoint returned 135
+  validated article types from the configured catalog. All 291 unit and
+  integration tests and 38 browser tests passed, as did the build and
+  formatting checks. The browser test server reported the pre-existing Vite
+  HMR port conflict; it did not prevent the tests from passing.
+- One subagent owned the scenario facet/API implementation and backend tests;
+  the lead integrated the shopping UI, documentation and verification.
+
+### Shop search activity
+
+- Added a scenario-owned activity indicator driven by actual backend embedding
+  and hybrid-search operations, including their success or failure. Concurrent
+  operations are correlated individually; reused request-scoped embeddings do
+  not produce fictitious work. Image embedding is labeled as using the whole
+  frame. Stale and cancelled session events are suppressed, and activity
+  notices omit queries, media, vectors and provider data.
+- Existing adapter tests verify both hybrid request shapes: text keywords with
+  Vision text and text-model vectors; and image-target keywords with whole-frame
+  and target-text Vision vectors. Relevance and the live model's choice of
+  image versus text mode remain separate, unverified behaviors.
+- The first focused test run exposed a newly added test accidentally nested
+  inside an existing test; moving it to suite scope resolved the failure.
+  The integrated unit/integration suite passed 297 tests, the browser suite
+  passed 41, and build and formatting checks passed. A subsequent focused
+  browser run also passed the new bounded-activity case. The pre-existing
+  Vite HMR port warning did not prevent browser testing. No new Azure
+  live-media test was run for this change.
+- One subagent owned the shopping presentation and focused browser tests; the
+  lead implemented backend activity events, integration tests and documentation.

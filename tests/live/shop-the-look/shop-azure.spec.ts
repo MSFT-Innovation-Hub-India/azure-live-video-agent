@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { observeShopDiagnostics } from "./diagnostics.ts";
 
 test("Azure Shop the Look speech and catalog round trip", async ({ page }) => {
   test.skip(
@@ -17,7 +18,8 @@ test("Azure Shop the Look speech and catalog round trip", async ({ page }) => {
     Object.defineProperty(window, "RTCPeerConnection", { value: ObservedPeer });
     Object.defineProperty(window, "liveShopPeers", { value: peers });
   });
-  await page.goto("/");
+  const diagnostics = observeShopDiagnostics(page);
+  await page.goto(diagnostics.url);
   await page.getByRole("button", { name: /Shop the look/i }).click();
   await page.evaluate(() => {
     const observations: { time: number; text: string }[] = [];
@@ -118,6 +120,7 @@ test("Azure Shop the Look speech and catalog round trip", async ({ page }) => {
       "Search-related assistant caption before results:",
       earlyAcknowledgement,
     );
+    await diagnostics.waitForPostCompletionCaption();
   } finally {
     if (
       await page.getByRole("button", { name: "End", exact: true }).isEnabled()

@@ -3,6 +3,11 @@ import { executeTool, getScenario } from "../../src/server/scenarios.ts";
 
 vi.mock("../../src/scenarios/shop-the-look/catalog.ts", () => ({
   configuredImageHost: () => "images.example.com",
+  createCatalogSearchScope: () => ({
+    operationId: "test-operation",
+    textVectors: new Map(),
+    imageVectors: new Map(),
+  }),
   searchCatalog: vi.fn(),
 }));
 vi.mock(

@@ -20,6 +20,15 @@ export interface ShopPresentation {
 
 type Phase = "primary" | "secondary";
 
+const activityLabels = {
+  image_embedding: "Image embedding (whole frame)",
+  visual_text_embedding: "Visual-text embedding",
+  text_embedding: "Text embedding",
+  catalog_search: "Hybrid catalog search",
+} as const;
+type ActivityStage = keyof typeof activityLabels;
+type ActivityState = "started" | "completed" | "failed" | "unreported";
+
 interface SearchView {
   id: string;
   recipient: string;
@@ -30,10 +39,16 @@ interface SearchView {
   error: HTMLElement;
   primary: HTMLElement;
   secondary: HTMLElement;
+  navigation: HTMLElement;
   groups: Record<Phase, Map<string, ShopGroup>>;
   received: Set<Phase>;
   completed: boolean;
   hasError: boolean;
+}
+
+interface ProductSelection {
+  selected: (id: string) => boolean;
+  toggle: (product: ShopProduct) => void;
 }
 
 function validContext(value: unknown): value is string {
@@ -115,9 +130,14 @@ export function createShopPresentation(
   heading.textContent = "Shop the Look";
   heading.tabIndex = -1;
   container.setAttribute("aria-labelledby", heading.id);
+  container.tabIndex = 0;
   const status = document.createElement("p");
   status.className = "shop-status";
   status.setAttribute("role", "status");
+  const activity = document.createElement("div");
+  activity.className = "shop-activity";
+  activity.setAttribute("role", "status");
+  activity.setAttribute("aria-atomic", "true");
   const context = document.createElement("p");
   context.className = "shop-context";
   context.textContent = "No current request";
@@ -128,7 +148,41 @@ export function createShopPresentation(
   clearResults.disabled = true;
   const results = document.createElement("div");
   results.className = "shop-history";
-  container.replaceChildren(heading, context, status, clearResults, results);
+  const shortlist = document.createElement("details");
+  shortlist.className = "shop-shortlist";
+  const shortlistSummary = document.createElement("summary");
+  const shortlistDescription = document.createElement("p");
+  shortlistDescription.textContent =
+    "Selections are kept only during this conversation. This is not a cart or order.";
+  const shortlistStatus = document.createElement("p");
+  shortlistStatus.className = "shop-shortlist__status";
+  shortlistStatus.setAttribute("role", "status");
+  const clearShortlist = document.createElement("button");
+  clearShortlist.type = "button";
+  clearShortlist.className = "secondary shop-shortlist__clear";
+  clearShortlist.textContent = "Clear shortlist";
+  const shortlistItems = document.createElement("div");
+  shortlistItems.className = "shop-shortlist__items";
+  shortlist.append(
+    shortlistSummary,
+    shortlistDescription,
+    shortlistStatus,
+    clearShortlist,
+    shortlistItems,
+  );
+  const archive = document.createElement("details");
+  archive.className = "shop-history__archive";
+  const archiveSummary = document.createElement("summary");
+  archive.append(archiveSummary);
+  container.replaceChildren(
+    heading,
+    context,
+    status,
+    activity,
+    shortlist,
+    clearResults,
+    results,
+  );
 
   let pending: string | undefined;
   let generation = 0;
@@ -137,8 +191,138 @@ export function createShopPresentation(
   const seenRequests = new Set<string>();
   let active: SearchView | undefined;
   const maxResults = 1000;
+  const operations = new Map<
+    string,
+    { stage: ActivityStage; state: ActivityState }
+  >();
+  let activityLimited = false;
+  const selected = new Map<string, ShopProduct>();
   let productCount = 0;
   let groupCount = 0;
+
+  function renderActivity(): void {
+    if (operations.size === 0) {
+      activity.replaceChildren();
+      return;
+    }
+    const title = document.createElement("strong");
+    title.textContent = "Search activity";
+    const list = document.createElement("ul");
+    for (const [stage, label] of Object.entries(activityLabels)) {
+      const counts: Record<ActivityState, number> = {
+        started: 0,
+        completed: 0,
+        failed: 0,
+        unreported: 0,
+      };
+      for (const operation of operations.values()) {
+        if (operation.stage === stage) counts[operation.state]++;
+      }
+      const states = [
+        counts.started && `${counts.started} in progress`,
+        counts.completed && `${counts.completed} completed`,
+        counts.failed && `${counts.failed} failed`,
+        counts.unreported && `${counts.unreported} outcome not reported`,
+      ].filter(Boolean);
+      if (states.length) {
+        const item = document.createElement("li");
+        item.textContent = `${label}: ${states.join(", ")}.`;
+        list.append(item);
+      }
+    }
+    if (activityLimited) {
+      const item = document.createElement("li");
+      item.textContent = "Additional activity could not be displayed.";
+      list.append(item);
+    }
+    activity.replaceChildren(title, list);
+  }
+
+  function updateSelectionButtons(): void {
+    for (const button of results.querySelectorAll<HTMLButtonElement>(
+      ".shop-results__select",
+    )) {
+      const isSelected = selected.has(button.dataset.productId ?? "");
+      button.setAttribute("aria-pressed", String(isSelected));
+      button.textContent = isSelected ? "Selected" : "Select";
+    }
+  }
+
+  function renderShortlist(): void {
+    const count = selected.size;
+    shortlistSummary.textContent = `Shortlist (${count})`;
+    clearShortlist.disabled = count === 0;
+    if (count === 0) {
+      const empty = document.createElement("p");
+      empty.textContent = "No products selected.";
+      shortlistItems.replaceChildren(empty);
+      return;
+    }
+    const row = document.createElement("div");
+    row.className = "shop-results__row";
+    row.setAttribute("role", "region");
+    row.setAttribute("aria-label", "Shortlisted products");
+    row.tabIndex = 0;
+    const list = document.createElement("ul");
+    list.className = "shop-results__list";
+    for (const product of selected.values()) {
+      const card = productCard(document, product);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "shop-shortlist__remove";
+      remove.textContent = "Remove";
+      remove.setAttribute(
+        "aria-label",
+        `Remove ${product.description} from shortlist`,
+      );
+      remove.onclick = () => {
+        selected.delete(product.id);
+        renderShortlist();
+        updateSelectionButtons();
+        shortlistSummary.focus({ preventScroll: true });
+        shortlistStatus.textContent = `Removed from shortlist. ${selected.size} selected.`;
+      };
+      card.append(remove);
+      list.append(card);
+    }
+    row.append(list);
+    shortlistItems.replaceChildren(row);
+  }
+
+  const selection: ProductSelection = {
+    selected: (id) => selected.has(id),
+    toggle: (product) => {
+      if (selected.has(product.id)) {
+        selected.delete(product.id);
+        shortlistStatus.textContent = `Removed from shortlist. ${selected.size} selected.`;
+      } else {
+        if (selected.size >= maxResults) {
+          shortlist.open = true;
+          shortlistStatus.textContent =
+            "Shortlist limit reached. Remove an item before selecting another.";
+          return;
+        }
+        selected.set(product.id, {
+          id: product.id,
+          description: product.description,
+          ...(product.imageUrl ? { imageUrl: product.imageUrl } : {}),
+          ...(validPrice(product.price) ? { price: { ...product.price } } : {}),
+        });
+        shortlist.open = true;
+        shortlistStatus.textContent = `Added to shortlist. ${selected.size} selected.`;
+      }
+      renderShortlist();
+      updateSelectionButtons();
+    },
+  };
+
+  clearShortlist.onclick = () => {
+    selected.clear();
+    renderShortlist();
+    updateSelectionButtons();
+    shortlistSummary.focus({ preventScroll: true });
+    shortlistStatus.textContent = "Shortlist cleared.";
+  };
 
   function setStatus(message: string, searching = false): void {
     status.textContent = message;
@@ -163,7 +347,24 @@ export function createShopPresentation(
       active instanceof HTMLElement && previousRows.includes(active)
         ? active.getAttribute("aria-label")
         : undefined;
-    renderShopResults(target, [...groups.values()]);
+    const focusedHeading =
+      active instanceof HTMLElement &&
+      active.classList.contains("shop-results__heading") &&
+      target.contains(active)
+        ? active.textContent
+        : undefined;
+    const focusedProduct =
+      active instanceof HTMLButtonElement &&
+      active.classList.contains("shop-results__select") &&
+      target.contains(active)
+        ? {
+            id: active.dataset.productId,
+            group: active
+              .closest(".shop-results__group")
+              ?.getAttribute("aria-label"),
+          }
+        : undefined;
+    renderShopResults(target, [...groups.values()], selection);
     for (const row of target.querySelectorAll<HTMLElement>(
       ".shop-results__row",
     )) {
@@ -171,6 +372,24 @@ export function createShopPresentation(
       row.scrollLeft = positions.get(label) ?? 0;
       if (focusedLabel && label === focusedLabel)
         row.focus({ preventScroll: true });
+    }
+    if (focusedHeading) {
+      const heading = [
+        ...target.querySelectorAll<HTMLElement>(".shop-results__heading"),
+      ].find((candidate) => candidate.textContent === focusedHeading);
+      heading?.focus({ preventScroll: true });
+    }
+    if (focusedProduct) {
+      const button = [
+        ...target.querySelectorAll<HTMLButtonElement>(".shop-results__select"),
+      ].find(
+        (candidate) =>
+          candidate.dataset.productId === focusedProduct.id &&
+          candidate
+            .closest(".shop-results__group")
+            ?.getAttribute("aria-label") === focusedProduct.group,
+      );
+      button?.focus({ preventScroll: true });
     }
     clearResults.disabled = productCount === 0 && groupCount === 0;
   }
@@ -232,6 +451,26 @@ export function createShopPresentation(
     if (active) {
       active.context.textContent = `Previous request ${active.number} · Recipient: ${active.recipient}`;
       active.element.classList.add("shop-request--previous");
+      if (active.element.isConnected) {
+        const focused = document.activeElement;
+        const preserveFocus =
+          focused instanceof HTMLElement && active.element.contains(focused);
+        const item = document.createElement("details");
+        item.className = "shop-history__item";
+        const summary = document.createElement("summary");
+        summary.textContent = active.context.textContent;
+        item.append(summary);
+        if (preserveFocus) {
+          archive.open = true;
+          item.open = true;
+        }
+        item.append(active.element);
+        archiveSummary.after(item);
+        const count = archive.querySelectorAll(".shop-history__item").length;
+        archiveSummary.textContent = `Previous searches (${count})`;
+        results.append(archive);
+        if (preserveFocus) focused.focus({ preventScroll: true });
+      }
     }
     const section = document.createElement("section");
     section.className = "shop-request";
@@ -241,6 +480,11 @@ export function createShopPresentation(
     requestContext.textContent = `Current request ${number} · Recipient: ${recipient}`;
     const primary = document.createElement("div");
     primary.className = "shop-request__primary";
+    const navigation = document.createElement("nav");
+    navigation.className = "shop-request__navigation";
+    navigation.setAttribute("aria-label", "Requested categories");
+    navigation.hidden = true;
+    primary.append(navigation);
     const secondary = document.createElement("div");
     secondary.className = "shop-request__secondary";
     const requestError = document.createElement("p");
@@ -264,6 +508,7 @@ export function createShopPresentation(
       error: requestError,
       primary,
       secondary,
+      navigation,
       groups: { primary: new Map(), secondary: new Map() },
       received: new Set(),
       completed: false,
@@ -272,6 +517,9 @@ export function createShopPresentation(
     requests.push(request);
     seenRequests.add(id);
     active = request;
+    operations.clear();
+    activityLimited = false;
+    renderActivity();
     context.textContent = `Current request ${number} · Recipient: ${recipient}`;
     results.prepend(section);
     return request;
@@ -303,6 +551,9 @@ export function createShopPresentation(
       request.groups.primary.clear();
       request.groups.secondary.clear();
       request.primary.replaceChildren();
+      request.navigation.replaceChildren();
+      request.navigation.hidden = true;
+      request.primary.append(request.navigation);
       request.secondary.replaceChildren();
       if (request !== active) request.error.textContent = "";
       request.secondary.classList.remove("shop-request__secondary--visible");
@@ -310,6 +561,8 @@ export function createShopPresentation(
     productCount = 0;
     groupCount = 0;
     results.replaceChildren();
+    archive.replaceChildren(archiveSummary);
+    archive.open = false;
     if (active?.error.textContent) ensureVisible(active);
     clearResults.disabled = true;
     setStatus(
@@ -412,11 +665,20 @@ export function createShopPresentation(
     requests.length = 0;
     seenRequests.clear();
     active = undefined;
+    operations.clear();
+    activityLimited = false;
+    renderActivity();
     productCount = 0;
     groupCount = 0;
+    selected.clear();
     results.replaceChildren();
+    archive.replaceChildren(archiveSummary);
+    archive.open = false;
     context.textContent = "No current request";
     clearResults.disabled = true;
+    shortlist.open = false;
+    shortlistStatus.textContent = "";
+    renderShortlist();
     setStatus("Ask for catalog suggestions. Results will appear here.");
   };
   reset();
@@ -469,6 +731,46 @@ export function createShopPresentation(
           clearCapture();
           setStatus("Searching the catalog…", true);
           break;
+        case "activity": {
+          if (
+            !active ||
+            active.id === "legacy" ||
+            active.completed ||
+            !("requestId" in event) ||
+            event.requestId !== active.id ||
+            !("operationId" in event) ||
+            !validContext(event.operationId) ||
+            !("stage" in event) ||
+            typeof event.stage !== "string" ||
+            !Object.hasOwn(activityLabels, event.stage) ||
+            !("status" in event) ||
+            (event.status !== "started" &&
+              event.status !== "completed" &&
+              event.status !== "failed")
+          )
+            return;
+          const stage = event.stage as ActivityStage;
+          const operation = operations.get(event.operationId);
+          if (event.status === "started") {
+            if (operation) return;
+            if (operations.size >= 64) {
+              activityLimited = true;
+              renderActivity();
+              return;
+            }
+            operations.set(event.operationId, { stage, state: "started" });
+          } else {
+            if (
+              !operation ||
+              operation.stage !== stage ||
+              operation.state !== "started"
+            )
+              return;
+            operation.state = event.status;
+          }
+          renderActivity();
+          break;
+        }
         case "context": {
           if (
             !active ||
@@ -528,6 +830,10 @@ export function createShopPresentation(
           )
             return;
           active.completed = true;
+          for (const operation of operations.values()) {
+            if (operation.state === "started") operation.state = "unreported";
+          }
+          renderActivity();
           clearCapture();
           const hasProducts = [
             ...active.groups.primary.values(),
@@ -607,9 +913,34 @@ export function createShopPresentation(
               title.textContent = "Requested matches · Primary results";
               rails = document.createElement("div");
               rails.className = "shop-request__rails";
-              target.append(title, rails);
+              target.prepend(title);
+              target.append(rails);
             }
             showGroups(rails, request.groups[phase]);
+            for (const [index, group] of [
+              ...request.groups.primary.values(),
+            ].entries()) {
+              const label = group.inferred
+                ? `${group.label} (inferred)`
+                : group.label;
+              const existing = request.navigation.children[index];
+              if (existing) {
+                existing.textContent = label;
+                continue;
+              }
+              const button = document.createElement("button");
+              button.type = "button";
+              button.textContent = label;
+              button.onclick = () => {
+                const heading = rails.querySelectorAll<HTMLElement>(
+                  ".shop-results__heading",
+                )[index];
+                heading?.scrollIntoView({ block: "nearest" });
+                heading?.focus({ preventScroll: true });
+              };
+              request.navigation.append(button);
+            }
+            request.navigation.hidden = request.groups.primary.size < 2;
           }
           setStatus(
             limited
@@ -708,7 +1039,11 @@ function imageFallback(document: Document): HTMLElement {
   return fallback;
 }
 
-function productCard(document: Document, product: ShopProduct): HTMLLIElement {
+function productCard(
+  document: Document,
+  product: ShopProduct,
+  selection?: ProductSelection,
+): HTMLLIElement {
   const card = document.createElement("li");
   card.className = "shop-results__card";
 
@@ -747,12 +1082,25 @@ function productCard(document: Document, product: ShopProduct): HTMLLIElement {
     price.append(visible, accessible);
     card.append(price);
   }
+  if (selection) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "shop-results__select";
+    button.dataset.productId = product.id;
+    button.setAttribute("aria-label", `Select ${product.description}`);
+    const isSelected = selection.selected(product.id);
+    button.setAttribute("aria-pressed", String(isSelected));
+    button.textContent = isSelected ? "Selected" : "Select";
+    button.onclick = () => selection.toggle(product);
+    card.append(button);
+  }
   return card;
 }
 
 export function renderShopResults(
   container: HTMLElement,
   groups: readonly ShopGroup[],
+  selection?: ProductSelection,
 ): void {
   const document = container.ownerDocument;
   const results = document.createElement("div");
@@ -773,6 +1121,7 @@ export function renderShopResults(
 
     const heading = document.createElement("h3");
     heading.className = "shop-results__heading";
+    heading.tabIndex = -1;
     heading.textContent = label;
     section.append(heading);
 
@@ -790,7 +1139,7 @@ export function renderShopResults(
       const list = document.createElement("ul");
       list.className = "shop-results__list";
       for (const product of group.products) {
-        list.append(productCard(document, product));
+        list.append(productCard(document, product, selection));
       }
       row.append(list);
       section.append(row);

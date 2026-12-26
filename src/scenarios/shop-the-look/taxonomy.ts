@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { performance } from "node:perf_hooks";
 import { z } from "zod";
-import { AppError } from "../../server/errors.ts";
+import { AppError, log } from "../../server/errors.ts";
 import { createCatalogFacetRequest, catalogTaxonomyKey } from "./catalog.ts";
 import {
   categoryFields,
@@ -17,6 +19,10 @@ export type CatalogTaxonomy = {
   articleType: string[];
   hierarchy: { masterCategory: string; subCategories: string[] }[];
 };
+export type CatalogArticles = {
+  articleTypes: { name: string; count: number }[];
+};
+type CachedTaxonomy = { taxonomy: CatalogTaxonomy; articles: CatalogArticles };
 
 const facetLimit = 1001;
 const maxParents = 32;
@@ -31,7 +37,43 @@ const facetSchema = z
   )
   .min(1)
   .max(facetLimit - 1);
-let cache: { key: string; expires: number; value: CatalogTaxonomy } | undefined;
+let cache: { key: string; expires: number; value: CachedTaxonomy } | undefined;
+type Refresh = {
+  controller: AbortController;
+  promise: Promise<CachedTaxonomy>;
+  waiters: number;
+  settled: boolean;
+};
+const refreshes = new Map<string, Refresh>();
+let articleWaiters = 0;
+type TaxonomyStage =
+  | "taxonomy_cache_lookup"
+  | "taxonomy_cache_hit"
+  | "taxonomy_cache_miss"
+  | "taxonomy_refresh";
+type StageOutcome = "success" | "failure" | "cancelled";
+
+function recordStage(
+  stage: TaxonomyStage,
+  started: number,
+  outcome: StageOutcome,
+  operationId: string,
+): void {
+  try {
+    log("shop.catalog.stage", {
+      stage,
+      durationMs: Math.max(0, performance.now() - started),
+      outcome,
+      operationId,
+    });
+  } catch {
+    try {
+      console.error("shop.catalog.stage logging failed");
+    } catch {
+      // Logging failures must not change taxonomy behavior.
+    }
+  }
+}
 
 function invalidTaxonomy(): AppError {
   return new AppError(
@@ -50,7 +92,9 @@ function readFacets(data: unknown, fields: readonly CategoryField[]) {
     })
     .safeParse(data);
   if (!response.success) throw invalidTaxonomy();
-  const result: Partial<Record<CategoryField, string[]>> = {};
+  const result: Partial<
+    Record<CategoryField, { value: string; count: number }[]>
+  > = {};
   for (const field of fields) {
     const parsed = facetSchema.safeParse(
       response.data["@search.facets"][field],
@@ -58,44 +102,167 @@ function readFacets(data: unknown, fields: readonly CategoryField[]) {
     if (!parsed.success) throw invalidTaxonomy();
     const values = parsed.data.map((facet) => facet.value);
     if (new Set(values).size !== values.length) throw invalidTaxonomy();
-    result[field] = values.sort((a, b) => a.localeCompare(b));
+    result[field] = parsed.data.sort((a, b) => a.value.localeCompare(b.value));
   }
   return result;
 }
 
 export async function getTaxonomy(
   signal?: AbortSignal,
+  operationId: string = randomUUID(),
 ): Promise<CatalogTaxonomy> {
+  return (await getCachedTaxonomy(signal, operationId)).taxonomy;
+}
+
+export async function getCatalogArticles(
+  signal?: AbortSignal,
+): Promise<CatalogArticles> {
+  if (signal?.aborted)
+    throw new AppError(499, "shop_cancelled", "Catalog lookup was cancelled.");
+  if (articleWaiters >= 8)
+    throw new AppError(
+      429,
+      "shop_busy",
+      "Catalog browsing is busy. Please retry.",
+    );
+  articleWaiters++;
+  try {
+    return (await getCachedTaxonomy(signal, randomUUID())).articles;
+  } finally {
+    articleWaiters--;
+  }
+}
+
+async function getCachedTaxonomy(
+  signal: AbortSignal | undefined,
+  operationId: string,
+): Promise<CachedTaxonomy> {
+  const cacheStarted = performance.now();
   let key: string;
   try {
     key = catalogTaxonomyKey();
   } catch (error) {
     cache = undefined;
+    recordStage("taxonomy_cache_lookup", cacheStarted, "failure", operationId);
     throw error;
   }
-  if (signal?.aborted)
+  if (signal?.aborted) {
+    recordStage(
+      "taxonomy_cache_lookup",
+      cacheStarted,
+      "cancelled",
+      operationId,
+    );
     throw new AppError(499, "shop_cancelled", "Catalog lookup was cancelled.");
-  if (cache?.key === key && cache.expires > Date.now())
+  }
+  if (cache?.key === key && cache.expires > Date.now()) {
+    recordStage("taxonomy_cache_hit", cacheStarted, "success", operationId);
     return structuredClone(cache.value);
+  }
+  recordStage("taxonomy_cache_miss", cacheStarted, "success", operationId);
   cache = undefined;
-  const controller = new AbortController();
-  const timeout = AbortSignal.timeout(30_000);
-  const deadline = AbortSignal.any([
-    controller.signal,
-    timeout,
-    ...(signal ? [signal] : []),
-  ]);
+  let refresh = refreshes.get(key);
+  if (!refresh) {
+    const controller = new AbortController();
+    refresh = {
+      controller,
+      waiters: 0,
+      settled: false,
+      promise: refreshTaxonomy(key, controller, operationId),
+    };
+    refreshes.set(key, refresh);
+    const entry = refresh;
+    void entry.promise.then(
+      () => {
+        entry.settled = true;
+        if (refreshes.get(key) === entry) refreshes.delete(key);
+      },
+      () => {
+        entry.settled = true;
+        if (refreshes.get(key) === entry) refreshes.delete(key);
+      },
+    );
+  }
+  const entry = refresh;
+  if (entry.waiters >= 64)
+    throw new AppError(
+      429,
+      "shop_busy",
+      "Catalog lookup is busy. Please retry.",
+    );
+  entry.waiters++;
   try {
-    const requestFacets = await createCatalogFacetRequest(deadline);
+    const value = await new Promise<CachedTaxonomy>((resolve, reject) => {
+      const abort = () =>
+        reject(
+          new AppError(499, "shop_cancelled", "Catalog lookup was cancelled."),
+        );
+      signal?.addEventListener("abort", abort, { once: true });
+      if (signal?.aborted) abort();
+      entry.promise.then(
+        (value) => {
+          signal?.removeEventListener("abort", abort);
+          resolve(value);
+        },
+        (error: unknown) => {
+          signal?.removeEventListener("abort", abort);
+          reject(error);
+        },
+      );
+    });
+    return structuredClone(value);
+  } finally {
+    entry.waiters--;
+    if (!entry.settled && entry.waiters === 0) {
+      if (refreshes.get(key) === entry) refreshes.delete(key);
+      entry.controller.abort();
+    }
+  }
+}
+
+function withDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(invalidTaxonomy());
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    work.then(
+      (value) => {
+        signal.removeEventListener("abort", abort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
+  });
+}
+
+async function refreshTaxonomy(
+  key: string,
+  controller: AbortController,
+  operationId: string,
+): Promise<CachedTaxonomy> {
+  const refreshStarted = performance.now();
+  const timeout = AbortSignal.timeout(30_000);
+  const deadline = AbortSignal.any([controller.signal, timeout]);
+  try {
+    const requestFacets = await withDeadline(
+      createCatalogFacetRequest(deadline),
+      deadline,
+    );
     const request = (fields: readonly CategoryField[], filter?: string) =>
-      requestFacets({
-        search: "*",
-        top: 0,
-        facets: fields.map(
-          (field) => `${field},count:${facetLimit},sort:value`,
-        ),
-        ...(filter ? { filter } : {}),
-      });
+      withDeadline(
+        requestFacets({
+          search: "*",
+          top: 0,
+          facets: fields.map(
+            (field) => `${field},count:${facetLimit},sort:value`,
+          ),
+          ...(filter ? { filter } : {}),
+        }),
+        deadline,
+      );
     const response = await request(categoryFields);
     if (deadline.aborted)
       throw new AppError(
@@ -104,9 +271,15 @@ export async function getTaxonomy(
         "Catalog lookup was cancelled.",
       );
     const facets = readFacets(response, categoryFields);
-    const masterCategory = facets.masterCategory!;
-    const subCategory = facets.subCategory!;
-    const articleType = facets.articleType!;
+    const masterCategory = facets.masterCategory!.map((facet) => facet.value);
+    const subCategory = facets.subCategory!.map((facet) => facet.value);
+    const articleType = facets.articleType!.map((facet) => facet.value);
+    const articles = {
+      articleTypes: facets.articleType!.map(({ value, count }) => ({
+        name: value,
+        count,
+      })),
+    };
     if (masterCategory.length > maxParents) throw invalidTaxonomy();
     const hierarchy: CatalogTaxonomy["hierarchy"] = [];
     for (
@@ -130,7 +303,7 @@ export async function getTaxonomy(
                 `masterCategory eq '${escapeOData(parent)}'`,
               ),
               ["subCategory"],
-            ).subCategory!;
+            ).subCategory!.map((facet) => facet.value);
             if (children.some((child) => !subCategory.includes(child)))
               throw invalidTaxonomy();
             return { masterCategory: parent, subCategories: children };
@@ -151,31 +324,33 @@ export async function getTaxonomy(
         "shop_cancelled",
         "Catalog lookup was cancelled.",
       );
-    const value = { masterCategory, subCategory, articleType, hierarchy };
+    const value = {
+      taxonomy: { masterCategory, subCategory, articleType, hierarchy },
+      articles,
+    };
     cache = { key, expires: Date.now() + ttl, value };
-    return structuredClone(value);
+    recordStage("taxonomy_refresh", refreshStarted, "success", operationId);
+    return value;
   } catch (error) {
     const aborted = deadline.aborted;
     controller.abort();
-    cache = undefined;
-    if (signal?.aborted)
-      throw new AppError(
-        499,
-        "shop_cancelled",
-        "Catalog lookup was cancelled.",
-      );
-    if (timeout.aborted)
+    if (timeout.aborted) {
+      recordStage("taxonomy_refresh", refreshStarted, "failure", operationId);
       throw new AppError(
         504,
         "shop_timeout",
         "Catalog category lookup timed out.",
       );
-    if (aborted)
+    }
+    if (aborted) {
+      recordStage("taxonomy_refresh", refreshStarted, "cancelled", operationId);
       throw new AppError(
         499,
         "shop_cancelled",
         "Catalog lookup was cancelled.",
       );
+    }
+    recordStage("taxonomy_refresh", refreshStarted, "failure", operationId);
     throw error instanceof AppError ? error : invalidTaxonomy();
   }
 }

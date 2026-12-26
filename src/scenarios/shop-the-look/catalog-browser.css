@@ -1,0 +1,65 @@
+.shop-catalog {
+  margin-bottom: 1rem;
+  position: relative;
+}
+
+.shop-catalog__panel {
+  background: #fff;
+  border: 1px solid #aebdb9;
+  border-radius: 0.75rem;
+  box-shadow: 0 0.4rem 1.5rem #0003;
+  box-sizing: border-box;
+  left: 0;
+  max-height: min(65dvh, 36rem);
+  max-width: 100%;
+  overflow: auto;
+  padding: 1rem;
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  width: 30rem;
+  z-index: 3;
+}
+
+.shop-catalog__panel[hidden] {
+  display: none;
+}
+
+.shop-catalog__header {
+  align-items: center;
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+}
+
+.shop-catalog__header h3 {
+  margin: 0;
+}
+
+.shop-catalog__panel label {
+  display: block;
+  font-weight: 700;
+}
+
+.shop-catalog__panel input {
+  box-sizing: border-box;
+  max-width: 100%;
+  width: 100%;
+}
+
+.shop-catalog__table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.shop-catalog__table th,
+.shop-catalog__table td {
+  border-bottom: 1px solid #dfe5e6;
+  overflow-wrap: anywhere;
+  padding: 0.5rem;
+  text-align: left;
+}
+
+.shop-catalog__table th:last-child,
+.shop-catalog__table td:last-child {
+  text-align: right;
+}

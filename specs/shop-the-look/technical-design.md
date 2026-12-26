@@ -37,7 +37,7 @@ flowchart LR
     U[User] --> B
     subgraph Browser["Browser"]
         B["Shared live shell<br/>controls and captions"]
-        P["Shop the Look view<br/>automatic frame and result groups"]
+        P["Shop the Look view<br/>frame, results and catalog menu"]
         B --- P
     end
     subgraph Backend["Trusted Node.js backend"]
@@ -59,7 +59,7 @@ flowchart LR
     T -->|"Entra: keyword and vector query"| A
     M -->|"Entra: category facets"| A
     R -->|"Approved, bounded image access only"| I
-    P <-->|"Validated scenario presentation events"| S
+    P <-->|"Catalog facets and presentation events"| S
 ```
 
 The browser is not authoritative for tools, product records, image URLs,
@@ -92,6 +92,7 @@ sequenceDiagram
         UI->>UI: Select and encode a current shared video frame
         UI->>Server: Bounded frame for owned active session and request
     end
+    Server-->>UI: Actual embedding and catalog-search activity events
     Server->>Embed: Generate compatible query vector
     Server->>Search: Run bounded keyword and vector retrieval
     Search-->>Server: Candidate records
@@ -146,6 +147,12 @@ and how it handles superseded outputs, still requires live verification.
 Azure AI Search [hybrid queries](https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview)
 combine a full-text query and vector query in one request and merge their
 rankings; the merged score must not be presented as a probability.
+The implemented text request sends the user's search terms with both a
+Vision text-derived vector against `imageVector` and a text-model vector
+against `textVector`. An image request sends the target description and
+category as keyword text, plus the whole-frame and target-text Vision vectors
+against `imageVector`. Filters also constrain category, recipient preference
+and any applicable budget. Hybrid retrieval does not guarantee relevance.
 
 Use the existing index as read-only; do not rebuild or overwrite it. Select
 only required fields and never return embeddings to the browser or model.
@@ -173,16 +180,26 @@ Completed groups from other searches remain available as clearly labeled history
 Do not equate vector relevance with a calibrated
 probability, accuracy or identity match.
 
-The shopping tool discovers taxonomy lazily on first use rather than delaying
-the generic landing page or contacting Search for unrelated scenarios. It
-retrieves global facets and master-filtered subcategory facets, caches a
-validated snapshot for 60 seconds per process, and fails explicitly if the
-snapshot is incomplete or cannot be refreshed. The model may request the
+The shopping scenario starts a nonblocking taxonomy warmup when its session
+starts; the generic landing page and unrelated scenarios do not contact
+Search. A failed warmup is logged without preventing the session from starting.
+Concurrent callers share a refresh while retaining independent cancellation.
+The adapter retrieves global facets and master-filtered subcategory facets,
+caches a validated snapshot for 60 seconds per process, and fails explicitly if
+the snapshot is incomplete or cannot be refreshed. The model may request the
 taxonomy again; the server independently resolves every requested category
 against the current snapshot before searching. Category labels are untrusted
 catalog data, not instructions. The two reviewed companion relationships are
 separate curated policy and are used only when their labels exist in the
 current taxonomy.
+
+Within one shopping tool request, the adapter acquires cognitive and Search
+tokens concurrently and reuses still-valid, separately scoped tokens. It also
+parallelizes compatible vectorization requests and reuses identical vectors
+only within that request. Image target-text vectors remain category-specific.
+Shared work stops when its last consumer cancels or fails, and failures are
+not retained as successful cache entries. No credentials or vectors are
+persisted or shared across shopping requests by the application.
 
 Cards show validated description, catalog price and currency when available,
 accessible image alt text, and image only when a safe image source can be
@@ -206,6 +223,79 @@ alongside the transcript, with empty/loading/error states and safe image
 fallbacks. A visible search-in-progress state does not imply the assistant
 has spoken an acknowledgement.
 
+The shopping view also displays actual search activity for the current
+request. The catalog adapter emits start and completion or failure for each
+real image embedding, Vision text embedding, text embedding and hybrid Search
+operation through the existing session-owned scenario-event path. Shared
+request-scoped embeddings emit activity only when work is performed, not for
+cache reuse. A per-operation ID distinguishes parallel or repeated work; the
+browser validates the event, associates it with the active request and ignores
+late or stale events. The labels identify whole-frame image work rather than
+claiming a cropped item was isolated. No query, transcript, image, vector or
+provider data is included in these notices. Activity remains visible after
+completion until the next search or session reset, including failures.
+
+On desktop the shopping page gives the product workspace more width than the
+live controls and bounds its height to the viewport with keyboard-accessible
+scrolling. The current request retains all requested primary groups together,
+with category buttons that move focus to each group. Previous searches remain
+available in labeled expandable history rather than being discarded. At narrow
+widths the columns stack and the page scrolls normally; shared controls and
+captions remain available.
+
+The shopping page also offers a collapsed **Browse catalog** control, usable
+before a conversation starts. Opening it retrieves validated global
+`articleType` facet names and record counts from the backend and displays them
+in a searchable, keyboard-accessible overlay. Filtering is local; closing the
+overlay or resetting the scenario cancels the request and ignores late
+responses. Failures are shown with a retry instead of a static fallback. Catalog
+counts are not stock or purchase availability and can change. The backend
+uses the unfiltered catalog facet snapshot shared with taxonomy discovery; it
+expires after 60 seconds and rejects incomplete or excessive facet lists.
+This is read-only discovery, not a product search, reservation or order. See
+[Azure AI Search facets](https://learn.microsoft.com/azure/search/search-faceted-navigation).
+The scenario registers the endpoint through the trusted server registry. It
+requires the existing host, origin and browser-ownership checks and returns
+`no-store`; the ownership cookie is not user authentication. Refresh work is
+shared with shopping tools, bounded to 30 seconds and independently
+cancellable. At most eight catalog-browser requests may wait concurrently,
+leaving capacity for shopping tools. Responses exceeding 1,000 article types
+fail rather than displaying a partial list.
+
+For optional browser-only latency diagnostics, add `?shopDiagnostics=1`
+to the application URL before the scenario fragment and open the browser
+console. The scenario emits `shop_latency` measurements with a session-local
+numeric request sequence, a fixed milestone name and a duration. These contain
+no captions, user or product content, image URL or underlying request ID, and
+are off by default. They measure last received input-caption delta to search
+notice (when recent), search notice to first primary cards in the DOM, first
+primary image load and search completion, and completion to the next output
+caption delta. Those caption deltas are not authoritative speech endpoints or
+proof that the user heard the answer; DOM insertion and image load do not prove
+pixels were painted. The next output caption might belong to different speech.
+Browser and server clocks are independent; do not subtract their timestamps.
+An image milestone appears only if a primary image actually loads; deferred,
+missing or failed images do not become zero-duration successes. For a live
+synthetic shopping test, set `LIVE_SHOP_DIAGNOSTICS=1` along with the relevant
+`LIVE_SHOP_TEST` or `LIVE_SHOP_IMAGE_TEST` and `LIVE_AUDIO_FILE` settings;
+the test prints only the selected browser milestone records. Such tests call
+Azure and incur usage charges. In diagnostic mode the live tests also wait
+boundedly for a post-completion output-caption delta; a timeout reports that
+the measurement was unavailable, not necessarily that audio playback failed.
+Compare repeated cold and warm runs by modality, include errors and
+cancellations, and do not infer an improvement without a comparable pre-change
+baseline.
+
+On the server, `shop.catalog.stage` records a monotonic duration, fixed stage,
+outcome and random operation ID. It covers taxonomy cache lookup/refresh,
+token acquisition, embedding calls and Search execution; the ID joins stages within the same
+backend tool request, not across browser and server clocks. A shared taxonomy
+refresh is logged under its initiating operation, which may be the warmup
+rather than a waiting tool call. The fields exclude
+queries, category labels, recipient data, embeddings, image URLs and provider
+identifiers. The separate taxonomy-discovery tool has its own operation ID.
+Configure platform log access and retention appropriately.
+
 The shopping view keeps completed request groups in session memory, merges
 labels case-insensitively and deduplicates product IDs within each request and
 group. New searches, empty results and failures leave earlier groups visible
@@ -216,6 +306,32 @@ Closing or changing sessions clears the view. Image tokens are deduplicated and
 remain valid for the owning session across searches, with a matching 1,000-image
 bound; they are cleared on session close. Clearing the view does not revoke
 server-side image references before session close.
+
+### Session-only product shortlist
+
+The Shop the Look presentation provides a per-product selection toggle and a
+separate shortlist view. It displays only validated catalog details already
+presented for selected products. Key the selection set by catalog product ID,
+so a product appearing in another category, search or duplicate card remains a
+single selection and all visible toggles reflect the same state. Support
+removing an individual product and clearing the shortlist independently of the
+search-result history. Bound the shortlist to 1,000 products and report the
+limit when another selection cannot be added.
+
+Keep shortlist state in browser memory, scoped to the active Shop the Look
+session generation. It survives later searches and **Clear results**, even
+when the source cards are no longer in the visible result list. Do not send
+selection events or the shortlist as backend requests, tool arguments or
+results, model context, logs or browser persistence storage. Shortlisted images
+use the existing backend image proxy and can generate image requests. Clear it on
+session end/reset and before changing scenarios; stale events from an ended
+session must not restore it. A new session starts with an empty shortlist.
+
+The card toggle and shortlist controls must be keyboard operable, have
+descriptive accessible names and announce selection/removal and clear-state
+changes to assistive technology. The shortlist is a browsing aid only: it
+does not reserve stock, verify availability, initiate checkout, place an order
+or promise that a product can be purchased. It is not a cart.
 
 ### 5.1 Landing and shopping experience
 
@@ -447,8 +563,16 @@ user queries, image URLs and provider response bodies must not be logged.
 - Session tests cover duplicate calls, camera-off, timeout, stale capture
   and result rejection, owner/scenario isolation and cleanup after close.
 - Browser tests use synthetic media to cover camera disclosure, automatic frame
-  transfer, accessible groups, image failures, interruptions, continued
-  captions and the existing Live questions scenario.
+  transfer, accessible groups and shortlist toggles, product-ID deduplication,
+  independence from **Clear results**, session/scenario cleanup, image failures,
+  interruptions, continued captions and the existing Live questions scenario.
+  Verify no shortlist state is explicitly sent to the backend or tool/model
+  payloads or written to persistent browser storage; image requests remain
+  possible through the existing proxy.
+- Browser fixtures also cover an on-demand catalog menu before session start,
+  search filtering, a list of 135 types, keyboard closure, failure/retry and
+  suppression of stale responses. Backend tests must cover facet validation,
+  limits and access; mocked fixtures do not establish live catalog contents.
 - Confirm actual index schema and embedding model provenance, image-source
   mapping, identity permissions, live media/tool contract and search behavior.
   Measure relevance on agreed representative examples; a functional HTTP 200
@@ -509,3 +633,6 @@ and full-duplex interruption behavior remain unverified.
 | STL-FR-12–14 | Session-bound generations, consent and untrusted boundaries in sections 3 and 5; test stale results, ownership, cancellation and cleanup. |
 | STL-FR-15–19 | Scenario view registry, accumulated grouped results, configuration and common-result contracts in sections 5–7; verify accessibility, explicit errors and consistent UI/model output. |
 | STL-FR-20–29 | Scenario page, recipient-aware intent, constrained categories, secondary phases, climate cues and remaining evaluations in sections 5.1–5.4 and requirements section 8. |
+| STL-FR-34 | Browser-memory shortlist, accessible selection controls, product-ID deduplication and session/scenario cleanup in section 5; verify independence from **Clear results** and no explicit selection payloads or persistent shortlist storage. |
+| STL-FR-35 | On-demand catalog facet menu and bounded, searchable browser presentation in section 5; verify current counts, failure handling and keyboard access. |
+| STL-FR-36 | Request-correlated search activity in sections 3–5; verify actual image/text stages, cache reuse, failures, concurrency and session isolation. |

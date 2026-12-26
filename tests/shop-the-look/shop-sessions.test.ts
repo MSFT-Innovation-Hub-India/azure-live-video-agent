@@ -9,6 +9,12 @@ import { executeTool, getScenario } from "../../src/server/scenarios.ts";
 
 vi.mock("../../src/scenarios/shop-the-look/catalog.ts", () => ({
   configuredImageHost: () => "images.example.com",
+  createCatalogSearchScope: (onActivity: unknown) => ({
+    operationId: "test-operation",
+    onActivity,
+    textVectors: new Map(),
+    imageVectors: new Map(),
+  }),
   searchCatalog: vi.fn(),
 }));
 vi.mock(
@@ -24,6 +30,8 @@ vi.mock(
 );
 
 import { searchCatalog } from "../../src/scenarios/shop-the-look/catalog.ts";
+import { getTaxonomy } from "../../src/scenarios/shop-the-look/taxonomy.ts";
+import { taxonomy } from "./taxonomy-fixture.ts";
 
 function fixture() {
   let handler: (value: unknown) => void = () => undefined;
@@ -103,7 +111,138 @@ describe("shopping image validation", () => {
 });
 
 describe("shopping session isolation", () => {
-  beforeEach(() => vi.mocked(searchCatalog).mockReset());
+  beforeEach(() => {
+    vi.mocked(searchCatalog).mockReset();
+    vi.mocked(getTaxonomy).mockReset().mockResolvedValue(taxonomy);
+  });
+
+  it("publishes correlated activity only to the owning session and suppresses it after close", async () => {
+    let activity: (() => void) | undefined;
+    vi.mocked(searchCatalog).mockImplementation(
+      async (_query, _image, _signal, scope) => {
+        activity = () =>
+          scope?.onActivity?.({
+            operationId: "operation",
+            stage: "text_embedding",
+            status: "started",
+          });
+        activity();
+        return [];
+      },
+    );
+    const f = fixture();
+    const other = fixture();
+    const first = await f.sessions.create("one", "shop-the-look", "offer");
+    const second = await other.sessions.create("two", "shop-the-look", "offer");
+    const firstNotices = vi.fn();
+    const secondNotices = vi.fn();
+    f.sessions.subscribe("one", first.id, firstNotices);
+    other.sessions.subscribe("two", second.id, secondNotices);
+    f.call("activity", "text");
+    await vi.waitFor(() =>
+      expect(firstNotices).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: expect.objectContaining({
+            kind: "activity",
+            requestId: expect.any(String),
+            operationId: "operation",
+            stage: "text_embedding",
+            status: "started",
+          }),
+        }),
+      ),
+    );
+    expect(
+      secondNotices.mock.calls.some(
+        ([notice]) => notice.event?.kind === "activity",
+      ),
+    ).toBe(false);
+    f.sessions.close("one", first.id);
+    firstNotices.mockClear();
+    activity?.();
+    expect(firstNotices).not.toHaveBeenCalled();
+    other.sessions.close("two", second.id);
+    f.emit({ type: "session.closed", usage: { seconds: 1 } });
+    other.emit({ type: "session.closed", usage: { seconds: 1 } });
+  });
+
+  it("starts taxonomy warming without delaying session creation and cancels it on close", async () => {
+    let warmSignal: AbortSignal | undefined;
+    vi.mocked(getTaxonomy).mockImplementation((signal) => {
+      warmSignal = signal;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener(
+          "abort",
+          () => reject(new Error("cancelled")),
+          {
+            once: true,
+          },
+        );
+      });
+    });
+    const f = fixture();
+    const { id } = await f.sessions.create("owner", "shop-the-look", "offer");
+    await vi.waitFor(() => expect(warmSignal).toBeDefined());
+    expect(warmSignal?.aborted).toBe(false);
+    f.sessions.close("owner", id);
+    expect(warmSignal?.aborted).toBe(true);
+    f.emit({ type: "session.closed", usage: { seconds: 1 } });
+  });
+
+  it("does not fail session startup if warming fails", async () => {
+    vi.mocked(getTaxonomy).mockRejectedValue(new Error("private failure"));
+    const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+    const f = fixture();
+    const { id } = await f.sessions.create("owner", "shop-the-look", "offer");
+    await vi.waitFor(() => expect(getTaxonomy).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(logged).toHaveBeenCalledWith(
+        JSON.stringify({
+          event: "scenario_preparation_failed",
+          scenario: "shop-the-look",
+        }),
+      ),
+    );
+    expect(JSON.stringify(logged.mock.calls)).not.toContain("private failure");
+    expect(() => f.sessions.heartbeat("owner", id)).not.toThrow();
+    f.sessions.close("owner", id);
+    f.emit({ type: "session.closed", usage: { seconds: 1 } });
+    logged.mockRestore();
+  });
+
+  it("cancels only the warmup belonging to the closed session", async () => {
+    const signals: AbortSignal[] = [];
+    vi.mocked(getTaxonomy).mockImplementation((signal) => {
+      signals.push(signal!);
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener(
+          "abort",
+          () => reject(new Error("cancelled")),
+          {
+            once: true,
+          },
+        );
+      });
+    });
+    const f = fixture();
+    const first = await f.sessions.create("one", "shop-the-look", "offer");
+    const second = await f.sessions.create("two", "shop-the-look", "offer");
+    await vi.waitFor(() => expect(signals).toHaveLength(2));
+    f.sessions.close("one", first.id);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+    f.sessions.close("two", second.id);
+    expect(signals[1]?.aborted).toBe(true);
+    f.emit({ type: "session.closed", usage: { seconds: 1 } });
+  });
+
+  it("does not warm shopping taxonomy for other scenarios", async () => {
+    const f = fixture();
+    const { id } = await f.sessions.create("owner", "live-questions", "offer");
+    await Promise.resolve();
+    expect(getTaxonomy).not.toHaveBeenCalled();
+    f.sessions.close("owner", id);
+    f.emit({ type: "session.closed", usage: { seconds: 1 } });
+  });
 
   it("returns catalog taxonomy to the delegated model through the sideband", async () => {
     const f = fixture();
@@ -157,6 +296,7 @@ describe("shopping session isolation", () => {
         }),
         undefined,
         expect.any(AbortSignal),
+        expect.objectContaining({ operationId: expect.any(String) }),
       ),
     );
     f.sessions.close("owner", id);
@@ -273,6 +413,7 @@ describe("shopping session isolation", () => {
         expect.objectContaining({ mode: "image" }),
         expect.any(Uint8Array),
         expect.any(AbortSignal),
+        expect.objectContaining({ operationId: expect.any(String) }),
       ),
     );
     f.sessions.close(owner, id);

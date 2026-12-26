@@ -24,7 +24,9 @@ vi.mock("@azure/identity", () => ({
 import {
   createCatalogFacetRequest,
   configuredImageHost,
+  createCatalogSearchScope,
   searchCatalog,
+  type CatalogActivity,
 } from "../../src/scenarios/shop-the-look/catalog.ts";
 
 const text = {
@@ -57,6 +59,7 @@ function providerFetch(
 }
 
 beforeEach(() => {
+  vi.spyOn(console, "log").mockImplementation(() => {});
   vi.stubEnv("SHOP_SEARCH_ENDPOINT", "https://search-unit.search.windows.net");
   vi.stubEnv("SHOP_SEARCH_INDEX", "catalog");
   vi.stubEnv(
@@ -70,16 +73,543 @@ beforeEach(() => {
   vi.stubEnv("SHOP_TEXT_EMBEDDING_DEPLOYMENT", "text-embedding-3-small");
   vi.stubEnv("SHOP_IMAGE_HOST", "images.example.com");
   vi.stubEnv("AZURE_CLIENT_ID", "");
-  identity.getToken.mockResolvedValue({ token: "test-token" });
+  identity.getToken.mockResolvedValue({
+    token: "test-token",
+    expiresOnTimestamp: Date.now() + 3_600_000,
+  });
 });
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("Shop the Look catalog", () => {
+  it("acquires distinct token scopes in parallel and reuses them only within one request", async () => {
+    const pending = new Map<string, (value: unknown) => void>();
+    identity.getToken.mockImplementation(
+      (resource: string) =>
+        new Promise((resolve) => {
+          pending.set(resource, resolve);
+        }),
+    );
+    const fetch = vi.fn(async (url: string, _init?: RequestInit) =>
+      url.includes("vectorizeText")
+        ? Response.json(vision())
+        : url.endsWith("/embeddings")
+          ? Response.json(embedding())
+          : Response.json({ value: [] }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const scope = createCatalogSearchScope();
+    const searches = ["Jackets", "Shirts"].map((value) =>
+      searchCatalog(
+        { ...text, category: { field: "articleType", value } },
+        undefined,
+        undefined,
+        scope,
+      ),
+    );
+    await vi.waitFor(() => {
+      expect(identity.getToken).toHaveBeenCalledTimes(2);
+      expect(
+        [...scope.tokens.values()].every((work) => work.waiters === 2),
+      ).toBe(true);
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(pending.size).toBe(2);
+    for (const [resource, resolve] of pending)
+      resolve({
+        token: resource.includes("search.azure")
+          ? "search-token"
+          : "cognitive-token",
+        expiresOnTimestamp: Date.now() + 3_600_000,
+      });
+    await Promise.all(searches);
+    await searchCatalog(text, undefined, undefined, scope);
+    expect(identity.getToken).toHaveBeenCalledTimes(2);
+    expect(identity.defaultCredential).toHaveBeenCalledOnce();
+    const headers = fetch.mock.calls.map(([url, init]) => [
+      url.includes("/docs/search"),
+      (init!.headers as Record<string, string>).Authorization,
+    ]);
+    expect(
+      headers.every(
+        ([isSearch, authorization]) =>
+          authorization ===
+          (isSearch ? "Bearer search-token" : "Bearer cognitive-token"),
+      ),
+    ).toBe(true);
+    identity.getToken.mockResolvedValue({
+      token: "new-request-token",
+      expiresOnTimestamp: Date.now() + 3_600_000,
+    });
+    await searchCatalog(text, undefined, undefined, createCatalogSearchScope());
+    expect(identity.getToken).toHaveBeenCalledTimes(4);
+    expect(identity.defaultCredential).toHaveBeenCalledTimes(2);
+  });
+
+  it("refreshes expired scoped tokens and never falls back to invalid credentials", async () => {
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    identity.getToken.mockImplementation(async () => ({
+      token: "private-token",
+      expiresOnTimestamp: now + 21_000,
+    }));
+    const fetch = vi.fn(async (url: string) =>
+      url.includes("vectorizeText")
+        ? Response.json(vision())
+        : url.endsWith("/embeddings")
+          ? Response.json(embedding())
+          : Response.json({ value: [] }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const scope = createCatalogSearchScope();
+    await searchCatalog(text, undefined, undefined, scope);
+    now += 2_000;
+    await searchCatalog(text, undefined, undefined, scope);
+    expect(identity.getToken).toHaveBeenCalledTimes(4);
+    now += 2_000;
+    identity.getToken.mockResolvedValue({
+      token: "expired-private-token",
+      expiresOnTimestamp: now - 1,
+    });
+    await expect(
+      searchCatalog(text, undefined, undefined, scope),
+    ).rejects.toMatchObject({
+      code: "shop_identity",
+    });
+    identity.getToken.mockResolvedValue({
+      token: "fresh-token",
+      expiresOnTimestamp: now + 3_600_000,
+    });
+    await expect(
+      searchCatalog(text, undefined, undefined, scope),
+    ).resolves.toEqual([]);
+    expect(JSON.stringify(vi.mocked(console.log).mock.calls)).not.toContain(
+      "private-token",
+    );
+  });
+
+  it("evicts failed authentication and aborts the other pending scope before retry", async () => {
+    let searchSignal: AbortSignal | undefined;
+    identity.getToken.mockImplementation(
+      (resource: string, options: { abortSignal: AbortSignal }) => {
+        if (resource.includes("cognitiveservices"))
+          return Promise.reject(new Error("private provider error"));
+        searchSignal = options.abortSignal;
+        return new Promise(() => {});
+      },
+    );
+    const fetch = vi.fn(async (url: string) =>
+      url.includes("vectorizeText")
+        ? Response.json(vision())
+        : url.endsWith("/embeddings")
+          ? Response.json(embedding())
+          : Response.json({ value: [] }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const scope = createCatalogSearchScope();
+    await expect(
+      searchCatalog(text, undefined, undefined, scope),
+    ).rejects.toMatchObject({
+      code: "shop_identity",
+    });
+    expect(searchSignal?.aborted).toBe(true);
+    expect(scope.tokens.size).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
+    identity.getToken.mockResolvedValue({
+      token: "fresh-token",
+      expiresOnTimestamp: Date.now() + 3_600_000,
+    });
+    await expect(
+      searchCatalog(text, undefined, undefined, scope),
+    ).resolves.toEqual([]);
+    expect(identity.getToken).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps shared token acquisition alive for another consumer after one cancels", async () => {
+    const first = new AbortController();
+    const second = new AbortController();
+    const scope = createCatalogSearchScope();
+    const pending = new Map<string, (value: unknown) => void>();
+    const authSignals: AbortSignal[] = [];
+    identity.getToken.mockImplementation(
+      (resource: string, options: { abortSignal: AbortSignal }) => {
+        authSignals.push(options.abortSignal);
+        return new Promise((resolve) => pending.set(resource, resolve));
+      },
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.includes("vectorizeText")
+          ? Response.json(vision())
+          : url.endsWith("/embeddings")
+            ? Response.json(embedding())
+            : Response.json({ value: [] }),
+      ),
+    );
+    const a = searchCatalog(text, undefined, first.signal, scope);
+    const aResult = expect(a).rejects.toMatchObject({ code: "shop_cancelled" });
+    const b = searchCatalog(text, undefined, second.signal, scope);
+    await vi.waitFor(() => {
+      expect(identity.getToken).toHaveBeenCalledTimes(2);
+      expect(
+        [...scope.tokens.values()].every((work) => work.waiters === 2),
+      ).toBe(true);
+    });
+    first.abort();
+    await aResult;
+    expect(authSignals.every((authSignal) => !authSignal.aborted)).toBe(true);
+    for (const resolve of pending.values())
+      resolve({
+        token: "test-token",
+        expiresOnTimestamp: Date.now() + 3_600_000,
+      });
+    await expect(b).resolves.toEqual([]);
+  });
+
+  it("aborts pending token acquisition when all consumers cancel", async () => {
+    const controller = new AbortController();
+    const scope = createCatalogSearchScope();
+    const authSignals: AbortSignal[] = [];
+    identity.getToken.mockImplementation(
+      (_resource: string, options: { abortSignal: AbortSignal }) => {
+        authSignals.push(options.abortSignal);
+        return new Promise(() => {});
+      },
+    );
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const searches = [1, 2].map(() =>
+      searchCatalog(text, undefined, controller.signal, scope),
+    );
+    const results = Promise.all(
+      searches.map((pending) =>
+        expect(pending).rejects.toMatchObject({ code: "shop_cancelled" }),
+      ),
+    );
+    await vi.waitFor(() => {
+      expect(identity.getToken).toHaveBeenCalledTimes(2);
+      expect(
+        [...scope.tokens.values()].every((work) => work.waiters === 2),
+      ).toBe(true);
+    });
+    controller.abort();
+    await results;
+    expect(authSignals.every((authSignal) => authSignal.aborted)).toBe(true);
+    expect(scope.tokens.size).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("starts independent text vectorizations concurrently", async () => {
+    let releaseVision: ((response: Response) => void) | undefined;
+    let releaseText: ((response: Response) => void) | undefined;
+    const fetch = vi.fn((input: string) => {
+      if (input.includes("vectorizeText"))
+        return new Promise<Response>((resolve) => {
+          releaseVision = resolve;
+        });
+      if (input.endsWith("/embeddings"))
+        return new Promise<Response>((resolve) => {
+          releaseText = resolve;
+        });
+      return Promise.resolve(Response.json({ value: [] }));
+    });
+    vi.stubGlobal("fetch", fetch);
+    const pending = searchCatalog(text);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(fetch.mock.calls.map(([url]) => url).join(" ")).toContain(
+      "vectorizeText",
+    );
+    expect(fetch.mock.calls.map(([url]) => url).join(" ")).toContain(
+      "/embeddings",
+    );
+    releaseVision!(Response.json(vision()));
+    releaseText!(Response.json(embedding()));
+    await pending;
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("deduplicates compatible text vectors only within the request scope", async () => {
+    const fetch = vi.fn(async (input: string, _init?: RequestInit) =>
+      input.includes("vectorizeText")
+        ? Response.json(vision())
+        : input.endsWith("/embeddings")
+          ? Response.json(embedding())
+          : Response.json({ value: [] }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const scope = createCatalogSearchScope();
+    await Promise.all(
+      ["Jackets", "Shirts"].map((value) =>
+        searchCatalog(
+          { ...text, category: { field: "articleType", value } },
+          undefined,
+          undefined,
+          scope,
+        ),
+      ),
+    );
+    const urls = fetch.mock.calls.map(([url]) => url);
+    expect(urls.filter((url) => url.includes("vectorizeText"))).toHaveLength(1);
+    expect(urls.filter((url) => url.endsWith("/embeddings"))).toHaveLength(1);
+    expect(urls.filter((url) => url.includes("/docs/search"))).toHaveLength(2);
+    const searchBodies = fetch.mock.calls
+      .filter(([url]) => url.includes("/docs/search"))
+      .map(([, init]) => JSON.parse(init?.body as string));
+    expect(searchBodies.map((body) => body.filter)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("articleType eq 'Jackets'"),
+        expect.stringContaining("articleType eq 'Shirts'"),
+      ]),
+    );
+    const events = vi
+      .mocked(console.log)
+      .mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(new Set(events.map((event) => event.operationId))).toEqual(
+      new Set([scope.operationId]),
+    );
+
+    await searchCatalog(text, undefined, undefined, createCatalogSearchScope());
+    expect(
+      fetch.mock.calls.filter(([url]) => url.includes("vectorizeText")),
+    ).toHaveLength(2);
+    expect(
+      fetch.mock.calls.filter(([url]) => url.endsWith("/embeddings")),
+    ).toHaveLength(2);
+  });
+
+  it("keeps shared vector work alive when only one consumer cancels", async () => {
+    const first = new AbortController();
+    const second = new AbortController();
+    const scope = createCatalogSearchScope();
+    const releases: ((response: Response) => void)[] = [];
+    const providerSignals: AbortSignal[] = [];
+    const fetch = vi.fn((url: string, init?: RequestInit) => {
+      if (url.includes("vectorizeText") || url.endsWith("/embeddings")) {
+        providerSignals.push(init!.signal as AbortSignal);
+        return new Promise<Response>((resolve) => releases.push(resolve));
+      }
+      return Promise.resolve(Response.json({ value: [] }));
+    });
+    vi.stubGlobal("fetch", fetch);
+    const a = searchCatalog(text, undefined, first.signal, scope);
+    const aResult = expect(a).rejects.toMatchObject({ code: "shop_cancelled" });
+    const b = searchCatalog(
+      { ...text, category: { field: "articleType", value: "Shirts" } },
+      undefined,
+      second.signal,
+      scope,
+    );
+    await vi.waitFor(() => {
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(
+        [...scope.textVectors.values()].every((work) => work.waiters === 2),
+      ).toBe(true);
+    });
+    first.abort();
+    await aResult;
+    expect(
+      providerSignals.every((providerSignal) => !providerSignal.aborted),
+    ).toBe(true);
+    releases[0]!(Response.json(vision()));
+    releases[1]!(Response.json(embedding()));
+    await expect(b).resolves.toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("aborts shared provider work when the whole request cancels", async () => {
+    const controller = new AbortController();
+    const scope = createCatalogSearchScope();
+    const providerSignals: AbortSignal[] = [];
+    const fetch = vi.fn((_url: string, init?: RequestInit) => {
+      providerSignals.push(init!.signal as AbortSignal);
+      return new Promise<Response>(() => {});
+    });
+    vi.stubGlobal("fetch", fetch);
+    const searches = ["Jackets", "Shirts"].map((value) =>
+      searchCatalog(
+        { ...text, category: { field: "articleType", value } },
+        undefined,
+        controller.signal,
+        scope,
+      ),
+    );
+    const results = Promise.all(
+      searches.map((pending) =>
+        expect(pending).rejects.toMatchObject({ code: "shop_cancelled" }),
+      ),
+    );
+    await vi.waitFor(() => {
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(
+        [...scope.textVectors.values()].every((work) => work.waiters === 2),
+      ).toBe(true);
+    });
+    controller.abort();
+    await results;
+    expect(
+      providerSignals.every((providerSignal) => providerSignal.aborted),
+    ).toBe(true);
+    expect(scope.textVectors.size).toBe(0);
+  });
+
+  it("aborts remaining vector work when a search fails", async () => {
+    let remainingSignal: AbortSignal | undefined;
+    const fetch = vi.fn((url: string, init?: RequestInit) => {
+      if (url.includes("vectorizeText"))
+        return Promise.resolve(new Response(null, { status: 503 }));
+      remainingSignal = init!.signal as AbortSignal;
+      return new Promise<Response>(() => {});
+    });
+    vi.stubGlobal("fetch", fetch);
+    await expect(
+      searchCatalog(text, undefined, undefined, createCatalogSearchScope()),
+    ).rejects.toMatchObject({ code: "shop_provider" });
+    expect(remainingSignal?.aborted).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retain failed vectors in the request scope", async () => {
+    let visionCalls = 0;
+    const fetch = vi.fn(async (input: string, _init?: RequestInit) => {
+      if (input.includes("vectorizeText") && ++visionCalls === 1)
+        return new Response("private details", { status: 503 });
+      if (input.includes("vectorizeText")) return Response.json(vision());
+      if (input.endsWith("/embeddings")) return Response.json(embedding());
+      return Response.json({ value: [] });
+    });
+    vi.stubGlobal("fetch", fetch);
+    const scope = createCatalogSearchScope();
+    await expect(
+      searchCatalog(text, undefined, undefined, scope),
+    ).rejects.toMatchObject({
+      code: "shop_provider",
+    });
+    await expect(
+      searchCatalog(text, undefined, undefined, scope),
+    ).resolves.toEqual([]);
+    expect(visionCalls).toBe(2);
+    expect(
+      fetch.mock.calls.filter(([url]) => url.includes("/docs/search")),
+    ).toHaveLength(1);
+    const events = vi
+      .mocked(console.log)
+      .mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(events.some((event) => event.outcome === "failure")).toBe(true);
+    expect(
+      events.every((event) => !("query" in event) && !("url" in event)),
+    ).toBe(true);
+  });
+
+  it("shares an image vector but keeps category-specific image text vectors", async () => {
+    vi.stubEnv("SHOP_FOUNDRY_ENDPOINT", "");
+    vi.stubEnv("SHOP_TEXT_EMBEDDING_DEPLOYMENT", "");
+    const fetch = vi.fn(async (input: string, _init?: RequestInit) => {
+      if (input.includes("vectorizeImage")) return Response.json(vision());
+      if (input.includes("vectorizeText")) return Response.json(vision());
+      return Response.json({ value: [] });
+    });
+    vi.stubGlobal("fetch", fetch);
+    const scope = createCatalogSearchScope();
+    await Promise.all(
+      ["Jackets", "Sunglasses"].map((value) =>
+        searchCatalog(
+          {
+            mode: "image",
+            query: "similar",
+            category: { field: "articleType", value },
+            department: "all",
+            includeUnisex: true,
+          },
+          image,
+          undefined,
+          scope,
+        ),
+      ),
+    );
+    expect(
+      fetch.mock.calls.filter(([url]) => url.includes("vectorizeImage")),
+    ).toHaveLength(1);
+    const targetCalls = fetch.mock.calls.filter(([url]) =>
+      url.includes("vectorizeText"),
+    );
+    expect(targetCalls).toHaveLength(2);
+    expect(
+      targetCalls.map(([, init]) => JSON.parse(init?.body as string).text),
+    ).toEqual(["similar Jackets", "similar Sunglasses"]);
+  });
+
+  it("logs only fixed stage names, outcomes, duration and an ephemeral operation ID", async () => {
+    vi.stubGlobal("fetch", providerFetch());
+    await searchCatalog(text);
+    const events = vi
+      .mocked(console.log)
+      .mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(events.map(({ stage }) => stage)).toEqual(
+      expect.arrayContaining([
+        "cognitive_auth",
+        "search_auth",
+        "vision_text_vectorization",
+        "text_vectorization",
+        "search",
+      ]),
+    );
+    for (const event of events) {
+      expect(Object.keys(event).sort()).toEqual(
+        ["durationMs", "event", "operationId", "outcome", "stage"].sort(),
+      );
+      expect(event.event).toBe("shop.catalog.stage");
+      expect(typeof event.durationMs).toBe("number");
+      expect(["success", "failure", "cancelled"]).toContain(event.outcome);
+      expect(event.operationId).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+      );
+    }
+    expect(JSON.stringify(events)).not.toContain(text.query);
+  });
+
+  it("reports sanitized telemetry failures without changing search results", async () => {
+    vi.stubGlobal("fetch", providerFetch());
+    vi.mocked(console.log).mockImplementation(() => {
+      throw new Error("private diagnostic detail");
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(searchCatalog(text)).resolves.toHaveLength(1);
+    expect(error).toHaveBeenCalledWith("shop.catalog.stage logging failed");
+    expect(JSON.stringify(error.mock.calls)).not.toContain("private");
+  });
+
+  it("logs authentication failure and cancellation without sensitive details", async () => {
+    identity.getToken.mockRejectedValueOnce(new Error("private credential"));
+    await expect(searchCatalog(text)).rejects.toMatchObject({
+      code: "shop_identity",
+    });
+    const controller = new AbortController();
+    identity.getToken.mockImplementationOnce(() => new Promise(() => {}));
+    const pending = searchCatalog(text, undefined, controller.signal);
+    const result = expect(pending).rejects.toMatchObject({
+      code: "shop_cancelled",
+    });
+    await vi.waitFor(() => expect(identity.getToken).toHaveBeenCalledTimes(4));
+    controller.abort();
+    await result;
+    const events = vi
+      .mocked(console.log)
+      .mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(events.map(({ stage, outcome }) => [stage, outcome])).toEqual(
+      expect.arrayContaining([
+        ["cognitive_auth", "failure"],
+        ["cognitive_auth", "cancelled"],
+      ]),
+    );
+    expect(JSON.stringify(events)).not.toContain("private");
+  });
+
   it.each(["articleType", "subCategory", "masterCategory"] as const)(
     "filters a dynamic %s label and validates that exact returned field",
     async (field) => {
@@ -544,6 +1074,166 @@ describe("Shop the Look catalog", () => {
       expect(init.redirect).toBe("error");
       expect(init.signal).toBeInstanceOf(AbortSignal);
     }
+  });
+
+  it.each(["text", "image"] as const)(
+    "reports only actual %s embedding and hybrid-search operations, including reuse",
+    async (mode) => {
+      const activities: CatalogActivity[] = [];
+      const scope = createCatalogSearchScope((activity) =>
+        activities.push(activity),
+      );
+      const fetch = vi.fn(async (url: string) =>
+        url.includes("vectorizeImage") || url.includes("vectorizeText")
+          ? Response.json(vision())
+          : url.endsWith("/embeddings")
+            ? Response.json(embedding())
+            : Response.json({ value: [] }),
+      );
+      vi.stubGlobal("fetch", fetch);
+      const query = { ...text, mode };
+      await searchCatalog(
+        query,
+        mode === "image" ? image : undefined,
+        undefined,
+        scope,
+      );
+      await searchCatalog(
+        query,
+        mode === "image" ? image : undefined,
+        undefined,
+        scope,
+      );
+      const starts = activities.filter(
+        (activity) => activity.status === "started",
+      );
+      expect(starts.map((activity) => activity.stage).sort()).toEqual(
+        [
+          mode === "image" ? "image_embedding" : "text_embedding",
+          "visual_text_embedding",
+          "catalog_search",
+          "catalog_search",
+        ].sort(),
+      );
+      expect(new Set(starts.map((activity) => activity.operationId)).size).toBe(
+        starts.length,
+      );
+      for (const start of starts) {
+        expect(
+          activities.filter(
+            (activity) => activity.operationId === start.operationId,
+          ),
+        ).toEqual([start, { ...start, status: "completed" }]);
+      }
+      expect(JSON.stringify(activities)).not.toContain(text.query);
+    },
+  );
+
+  it("reports embedding failure without claiming a catalog search", async () => {
+    const activities: CatalogActivity[] = [];
+    const scope = createCatalogSearchScope((activity) =>
+      activities.push(activity),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.includes("vectorizeText")
+          ? new Response("", { status: 503 })
+          : Response.json(embedding()),
+      ),
+    );
+    await expect(
+      searchCatalog(text, undefined, undefined, scope),
+    ).rejects.toBeDefined();
+    expect(activities).toContainEqual(
+      expect.objectContaining({
+        stage: "visual_text_embedding",
+        status: "failed",
+      }),
+    );
+    expect(
+      activities.some((activity) => activity.stage === "catalog_search"),
+    ).toBe(false);
+  });
+
+  it("announces image embedding while the provider request is still in flight", async () => {
+    const activities: CatalogActivity[] = [];
+    let finishImage: ((response: Response) => void) | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        if (url.includes("vectorizeImage"))
+          return new Promise<Response>((resolve) => {
+            finishImage = resolve;
+          });
+        return Promise.resolve(
+          url.includes("vectorizeText")
+            ? Response.json(vision())
+            : Response.json({ value: [] }),
+        );
+      }),
+    );
+    const scope = createCatalogSearchScope((activity) =>
+      activities.push(activity),
+    );
+    const running = searchCatalog(
+      { ...text, mode: "image" },
+      image,
+      undefined,
+      scope,
+    );
+    await vi.waitFor(() => {
+      expect(finishImage).toBeDefined();
+      expect(activities).toContainEqual(
+        expect.objectContaining({
+          stage: "image_embedding",
+          status: "started",
+        }),
+      );
+    });
+    expect(
+      activities.some((activity) => activity.stage === "catalog_search"),
+    ).toBe(false);
+    finishImage!(Response.json(vision()));
+    await running;
+    expect(activities).toContainEqual(
+      expect.objectContaining({
+        stage: "image_embedding",
+        status: "completed",
+      }),
+    );
+  });
+
+  it("reports a failed catalog request and does not let an activity listener break search", async () => {
+    const activities: CatalogActivity[] = [];
+    const logError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const scope = createCatalogSearchScope((activity) => {
+      activities.push(activity);
+      if (activity.stage === "text_embedding") throw new Error("private");
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.includes("vectorizeText")
+          ? Response.json(vision())
+          : url.endsWith("/embeddings")
+            ? Response.json(embedding())
+            : new Response("", { status: 503 }),
+      ),
+    );
+    await expect(
+      searchCatalog(text, undefined, undefined, scope),
+    ).rejects.toBeDefined();
+    expect(activities).toContainEqual(
+      expect.objectContaining({ stage: "catalog_search", status: "failed" }),
+    );
+    expect(activities).not.toContainEqual(
+      expect.objectContaining({ stage: "catalog_search", status: "completed" }),
+    );
+    expect(logError).toHaveBeenCalledWith(
+      "Shop search activity delivery failed.",
+    );
+    expect(JSON.stringify(logError.mock.calls)).not.toContain("private");
   });
 
   it.each([
@@ -1135,6 +1825,7 @@ describe("Shop the Look catalog", () => {
 
   it("cancels while embedding an image target without running search", async () => {
     const controller = new AbortController();
+    const scope = createCatalogSearchScope();
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(Response.json(vision()))
@@ -1150,10 +1841,37 @@ describe("Shop the Look catalog", () => {
       },
       image,
       controller.signal,
+      scope,
     );
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
     controller.abort();
     await expect(pending).rejects.toMatchObject({ code: "shop_cancelled" });
     expect(fetch).toHaveBeenCalledTimes(2);
+    const events = vi
+      .mocked(console.log)
+      .mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(
+      events.some(
+        (event) =>
+          event.stage === "vision_text_vectorization" &&
+          event.outcome === "cancelled",
+      ),
+    ).toBe(true);
+
+    const retryFetch = providerFetch([vision(), { value: [] }]);
+    vi.stubGlobal("fetch", retryFetch);
+    await searchCatalog(
+      {
+        mode: "image",
+        query: "blue jacket",
+        category: { field: "articleType", value: "Jackets" },
+        department: "all",
+        includeUnisex: true,
+      },
+      image,
+      undefined,
+      scope,
+    );
+    expect(retryFetch).toHaveBeenCalledTimes(2);
   });
 });

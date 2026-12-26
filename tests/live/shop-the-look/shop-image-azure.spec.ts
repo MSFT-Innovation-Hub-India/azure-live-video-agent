@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { observeShopDiagnostics } from "./diagnostics.ts";
 
 test("Azure Shop the Look automatic live-frame search", async ({ page }) => {
   test.skip(
@@ -39,7 +40,8 @@ test("Azure Shop the Look automatic live-frame search", async ({ page }) => {
       return canvas.captureStream(10);
     };
   });
-  await page.goto("/");
+  const diagnostics = observeShopDiagnostics(page);
+  await page.goto(diagnostics.url);
   await page.getByRole("button", { name: /Shop the look/i }).click();
   await page.getByRole("button", { name: /Start conversation/ }).click();
   try {
@@ -71,6 +73,7 @@ test("Azure Shop the Look automatic live-frame search", async ({ page }) => {
         { timeout: 15000 },
       )
       .toBeGreaterThan(0);
+    await diagnostics.waitForPostCompletionCaption();
   } finally {
     if (
       await page.getByRole("button", { name: "End", exact: true }).isEnabled()

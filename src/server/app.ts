@@ -4,7 +4,7 @@ import type { ErrorRequestHandler } from "express";
 import { z } from "zod";
 import type { Config } from "./config.ts";
 import { AppError, log } from "./errors.ts";
-import { listScenarios } from "./scenarios.ts";
+import { listScenarios, registerScenarioRoutes } from "./scenarios.ts";
 import type { Sessions } from "./sessions.ts";
 
 const requestSchema = z
@@ -60,6 +60,9 @@ export function createApp(config: Config, sessions: Sessions) {
   const owner = (cookie: string | undefined): string | undefined =>
     cookie?.match(/(?:^|;\s*)live_owner=([a-f0-9-]{36})(?:;|$)/)?.[1];
   app.use((req, res, next) => {
+    const path = req.path.toLowerCase();
+    const isApi = /^\/api(?:\/|$)/.test(path);
+    if (isApi) res.set("Cache-Control", "no-store");
     const headerHost = req.headers.host;
     if (!allowedHost(headerHost) || !associatedOrigin(headerHost))
       return next(
@@ -100,8 +103,7 @@ export function createApp(config: Config, sessions: Sessions) {
       "Permissions-Policy": "camera=(self), microphone=(self)",
       "Cross-Origin-Resource-Policy": "same-origin",
     });
-    if (req.path.startsWith("/api/")) {
-      res.set("Cache-Control", "no-store");
+    if (isApi) {
       if (
         req.method !== "GET" &&
         (!normalizedRequestOrigin || !origins.has(normalizedRequestOrigin))
@@ -114,7 +116,7 @@ export function createApp(config: Config, sessions: Sessions) {
           ),
         );
       }
-      if (req.path !== "/api/bootstrap" && !owner(req.headers.cookie)) {
+      if (path !== "/api/bootstrap" && !owner(req.headers.cookie)) {
         return next(
           new AppError(
             401,
@@ -143,6 +145,7 @@ export function createApp(config: Config, sessions: Sessions) {
       closeTimeoutMs: config.closeTimeoutMs,
     });
   });
+  registerScenarioRoutes(app);
   app.post("/api/sessions", async (req, res) => {
     const body = requestSchema.safeParse(req.body);
     if (!body.success)

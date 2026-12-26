@@ -11,6 +11,33 @@
   min-width: 0;
 }
 
+.shop-shortlist {
+  border: 1px solid #a2cec0;
+  border-radius: 0.75rem;
+  margin: 0 0 1rem;
+  min-width: 0;
+  padding: 0.75rem;
+}
+
+.shop-shortlist > summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.shop-shortlist > summary:focus-visible {
+  outline: 3px solid #2b8c80;
+  outline-offset: 2px;
+}
+
+.shop-shortlist__status:empty {
+  display: none;
+}
+
+.shop-shortlist__items {
+  margin-top: 0.75rem;
+  min-width: 0;
+}
+
 .shop-request {
   border: 1px solid #aebdb9;
   border-radius: 1rem;
@@ -20,6 +47,50 @@
 
 .shop-request--previous {
   border-style: dashed;
+}
+
+.shop-history__archive,
+.shop-history__item {
+  min-width: 0;
+}
+
+.shop-history__archive > summary,
+.shop-history__item > summary {
+  cursor: pointer;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  padding: 0.75rem;
+}
+
+.shop-history__archive > summary:focus-visible,
+.shop-history__item > summary:focus-visible,
+.shop-results__heading:focus-visible {
+  outline: 3px solid #2b8c80;
+  outline-offset: 2px;
+}
+
+.shop-history__item {
+  border-top: 1px solid #dfe5e6;
+}
+
+.shop-history__item .shop-request {
+  margin-bottom: 0.75rem;
+}
+
+.shop-request__navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+
+.shop-request__navigation button {
+  background: #eaf5f1;
+  border-color: #a2cec0;
+  color: #173d35;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .shop-request__context {
@@ -127,6 +198,12 @@
   overflow-wrap: anywhere;
 }
 
+.shop-results__select[aria-pressed="true"] {
+  background: #eaf5f1;
+  border-color: #2b8c80;
+  color: #173d35;
+}
+
 .shop-results__price-accessible {
   clip-path: inset(50%);
   height: 1px;
@@ -140,6 +217,19 @@
 
 .shop-status {
   overflow-wrap: anywhere;
+}
+
+.shop-activity:not(:empty) {
+  border-left: 3px solid #2b8c80;
+  font-size: 0.9rem;
+  margin: 0 0 1rem;
+  padding-left: 0.75rem;
+}
+
+.shop-activity ul {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0;
 }
 
 .shop-clear {

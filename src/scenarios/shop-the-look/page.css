@@ -3,7 +3,7 @@
 }
 .shop-page__layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(280px, 0.7fr) minmax(0, 1.3fr);
   gap: 24px;
   align-items: start;
 }
@@ -12,9 +12,24 @@
 }
 .shop-page__layout .scenario-content {
   margin-top: 0;
+  width: 100%;
+  max-width: 960px;
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  position: sticky;
+  top: 1rem;
+}
+.shop-page__layout .scenario-content:focus-visible {
+  outline: 3px solid #2b8c80;
+  outline-offset: 4px;
 }
 @media (max-width: 1000px) {
   .shop-page__layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .shop-page__layout .scenario-content {
+    max-height: none;
+    overflow-y: visible;
+    position: static;
   }
 }

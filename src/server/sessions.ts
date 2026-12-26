@@ -123,6 +123,23 @@ export class Sessions {
           session.queue = session.queue.then(() => this.finish(session, false));
         },
       );
+      if (scenario.onSessionStart) {
+        const controller = new AbortController();
+        session.tasks.add(controller);
+        void Promise.resolve()
+          .then(() =>
+            controller.signal.aborted
+              ? undefined
+              : scenario.onSessionStart!(controller.signal),
+          )
+          .catch(() => {
+            if (!controller.signal.aborted)
+              log("scenario_preparation_failed", {
+                scenario: session.scenario.id,
+              });
+          })
+          .finally(() => session.tasks.delete(controller));
+      }
       log("session_created", {
         session: session.id,
         scenario: scenario.id,
