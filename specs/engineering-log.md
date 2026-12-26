@@ -749,3 +749,26 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
   text-plus-keyword hybrid searches returned catalog results. This verifies
   the scoped Vision role and service integration, not the live model's
   selection of image mode or the failed synthetic voice test.
+
+### Front and back camera selection
+
+- Added browser-default, front and back camera choices to the shared media
+  controls. Switching releases the previous camera before acquiring the new
+  facing, updates the existing WebRTC sender and leaves microphone capture
+  running. Failed switches leave the camera off; late captures are stopped.
+- Synthetic browser checks cover requested facing constraints, sender and
+  preview replacement, microphone continuity, unavailable cameras and capture
+  completing after session close. Build, formatting, 299 unit/integration tests
+  and 44 browser tests passed. Real phone cameras, browser-specific facing
+  support and deployed behavior have not been verified; no deployment or
+  Azure live-media session was performed.
+
+### Camera selection deployment
+
+- Deployed the updated image by digest to the existing Container App using the
+  Azure CLI deployment script. The managed identity's registry-pull and Live
+  inference roles were verified beforehand. The new revision became healthy
+  and received all traffic; the script verified non-image settings unchanged.
+- The deployed page and JavaScript contain the camera selector and facing-mode
+  track replacement, and bootstrap advertises both scenarios. No billable
+  Live session or physical front/back camera test was run for this deployment.

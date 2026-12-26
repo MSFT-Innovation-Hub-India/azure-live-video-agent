@@ -23,6 +23,7 @@ const start = element<HTMLButtonElement>("start");
 const end = element<HTMLButtonElement>("end");
 const mute = element<HTMLButtonElement>("mute");
 const camera = element<HTMLButtonElement>("camera");
+const cameraFacing = element<HTMLSelectElement>("camera-facing");
 const error = element("error");
 const preview = element<HTMLVideoElement>("preview");
 const captions = element("captions");
@@ -110,6 +111,7 @@ function updateState(next: SessionState, message: string): void {
   start.disabled = busy || navigating;
   end.disabled = !busy || next === "closing" || navigating;
   camera.disabled = !active || navigating;
+  cameraFacing.disabled = !active || navigating;
   mute.disabled = !active || navigating;
   element("status").textContent = message;
   const connection = element("connection");
@@ -249,6 +251,7 @@ try {
     scenarioContent.removeAttribute("aria-busy");
     scenarioContent.hidden = true;
     clearMediaIndicators();
+    cameraFacing.value = "";
     selectedScenarioId = nextId;
     experience.append(workspace, scenarioContent);
     resetConversation(summary);
@@ -320,7 +323,21 @@ try {
       );
     }
   };
-  camera.onclick = () => void session?.toggleCamera();
+  async function changeCamera(switching: boolean): Promise<void> {
+    const current = generation;
+    camera.disabled = true;
+    cameraFacing.disabled = true;
+    try {
+      await session?.toggleCamera(cameraFacing.value, switching);
+    } finally {
+      if (current === generation) {
+        camera.disabled = state !== "active" || navigating;
+        cameraFacing.disabled = state !== "active" || navigating;
+      }
+    }
+  }
+  camera.onclick = () => void changeCamera(false);
+  cameraFacing.onchange = () => void changeCamera(true);
   element("back").onclick = () => void navigate(undefined);
   element("home").onclick = (event) => {
     event.preventDefault();

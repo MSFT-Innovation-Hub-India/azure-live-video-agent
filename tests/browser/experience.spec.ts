@@ -25,6 +25,10 @@ async function mockLive(page: Page): Promise<void> {
     }
     let channel: MockChannel;
     const channels: MockChannel[] = [];
+    const sentVideoTracks: (MediaStreamTrack | null)[] = [];
+    Object.defineProperty(window, "testSentVideoTracks", {
+      value: sentVideoTracks,
+    });
     class MockPeer extends EventTarget {
       iceGatheringState = "complete";
       connectionState = "connected";
@@ -38,7 +42,11 @@ async function mockLive(page: Page): Promise<void> {
       addTransceiver() {
         return {
           setCodecPreferences() {},
-          sender: { async replaceTrack() {} },
+          sender: {
+            async replaceTrack(track: MediaStreamTrack | null) {
+              sentVideoTracks.push(track);
+            },
+          },
         };
       }
       createDataChannel() {
@@ -186,6 +194,129 @@ test("supports camera opt-in, duplex captions, tools, mute and clean stop", asyn
       );
     }),
   ).toBe(true);
+});
+
+test("selects and switches cameras without interrupting microphone capture", async ({
+  page,
+}) => {
+  await mockLive(page);
+  await page.addInitScript(() => {
+    const capture = navigator.mediaDevices.getUserMedia.bind(
+      navigator.mediaDevices,
+    );
+    const requested: unknown[] = [];
+    Object.defineProperty(window, "testCameraRequests", { value: requested });
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      if (!constraints?.video) return capture(constraints);
+      requested.push(constraints.video);
+      if (Reflect.get(window, "testFailCamera"))
+        throw new DOMException("Camera unavailable.", "NotFoundError");
+      return capture({ video: true, audio: false });
+    };
+  });
+  await page.goto("/#/scenarios/live-questions");
+  await page.getByRole("button", { name: /Start conversation/ }).click();
+  await expect(page.locator("#connection")).toContainText("Live session");
+  const choice = page.getByLabel("Camera", { exact: true });
+  await choice.selectOption("environment");
+  expect(
+    await page.evaluate(() => Reflect.get(window, "testCameraRequests")),
+  ).toHaveLength(0);
+  await page.getByRole("button", { name: "Share camera", exact: true }).click();
+  await expect(page.locator("#preview")).toBeVisible();
+  await choice.selectOption("user");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const tracks: (MediaStreamTrack | null)[] = Reflect.get(
+          window,
+          "testSentVideoTracks",
+        );
+        return tracks.length;
+      }),
+    )
+    .toBe(3);
+  expect(
+    await page.evaluate(() => {
+      const requests: MediaTrackConstraints[] = Reflect.get(
+        window,
+        "testCameraRequests",
+      );
+      const tracks: (MediaStreamTrack | null)[] = Reflect.get(
+        window,
+        "testSentVideoTracks",
+      );
+      const streams: MediaStream[] = Reflect.get(window, "testCapturedMedia");
+      const preview = document.querySelector<HTMLVideoElement>("#preview");
+      return {
+        facing: requests.map((request) => request.facingMode),
+        oldStopped: tracks[0]?.readyState,
+        detached: tracks[1],
+        newIsPreview:
+          (preview?.srcObject as MediaStream).getVideoTracks()[0] === tracks[2],
+        microphone: streams[0]?.getAudioTracks()[0]?.readyState,
+      };
+    }),
+  ).toEqual({
+    facing: [{ exact: "environment" }, { exact: "user" }],
+    oldStopped: "ended",
+    detached: null,
+    newIsPreview: true,
+    microphone: "live",
+  });
+  await page.evaluate(() => Reflect.set(window, "testFailCamera", true));
+  await choice.selectOption("environment");
+  await expect(page.getByRole("alert")).toContainText(
+    "Camera switch failed. Camera is off",
+  );
+  await expect(page.locator("#preview")).toBeHidden();
+  await expect(page.locator("#connection")).toContainText("Live session");
+  await expect(
+    page.getByRole("button", { name: "Share camera" }),
+  ).toBeEnabled();
+  await page.getByRole("button", { name: "End", exact: true }).click();
+});
+
+test("releases a camera acquired after the session ends", async ({ page }) => {
+  await mockLive(page);
+  await page.addInitScript(() => {
+    const capture = navigator.mediaDevices.getUserMedia.bind(
+      navigator.mediaDevices,
+    );
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      if (constraints?.video) {
+        await new Promise<void>((resolve) =>
+          Reflect.set(window, "testReleaseCamera", resolve),
+        );
+        return capture({ video: true });
+      }
+      return capture(constraints);
+    };
+  });
+  await page.goto("/#/scenarios/live-questions");
+  await page.getByRole("button", { name: /Start conversation/ }).click();
+  await expect(page.locator("#connection")).toContainText("Live session");
+  await page.getByRole("button", { name: "Share camera" }).click();
+  await expect
+    .poll(() => page.evaluate(() => !!Reflect.get(window, "testReleaseCamera")))
+    .toBe(true);
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  await expect(page.locator("#connection")).toContainText("Session ended");
+  await page.evaluate(() => Reflect.get(window, "testReleaseCamera")());
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const streams: MediaStream[] = Reflect.get(window, "testCapturedMedia");
+        return (
+          streams.length === 2 &&
+          streams.every((stream) =>
+            stream.getTracks().every((track) => track.readyState === "ended"),
+          )
+        );
+      }),
+    )
+    .toBe(true);
+  await expect(page.locator("#preview")).toBeHidden();
 });
 
 test("surfaces denied microphone access without pretending to connect", async ({

@@ -166,8 +166,12 @@ disabled; the application's Azure control sideband is unaffected.
 
 Keep the terminal running and open **http://127.0.0.1:3000**. Choose
 **Live questions** on the landing page, select **Start conversation** and
-allow microphone access. Select **Share camera** if
-wanted; camera sharing is off until you enable it. Ask
+allow microphone access. Select **Front camera**, **Back camera**, or the
+browser default under **Camera**, then select **Share camera** if wanted.
+Changing the selection while sharing switches cameras without ending the
+conversation; if the selected camera is unavailable, sharing stops and can
+be restarted. Camera sharing is off until you enable it. Browser and device
+support for facing selection varies. Ask
 **“How many Indian rupees is one US dollar?”** The trusted Node.js backend calls
 [Frankfurter's public v2 API](https://frankfurter.dev/) and returns the currencies,
 rate, date and source. No Frankfurter API key is required.

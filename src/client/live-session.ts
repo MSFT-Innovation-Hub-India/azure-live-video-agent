@@ -329,7 +329,7 @@ export class LiveSession {
     });
   }
 
-  async toggleCamera(): Promise<void> {
+  async toggleCamera(facing: string, switching = false): Promise<void> {
     const context = this.context;
     if (
       !context ||
@@ -339,70 +339,87 @@ export class LiveSession {
     )
       return;
     context.videoBusy = true;
+    const wasSharing = !!context.camera;
     try {
       if (context.camera) {
         await this.stopCamera(context);
-      } else {
-        const camera = await navigator.mediaDevices.getUserMedia({
-          video: {
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-            frameRate: { ideal: 15, max: 30 },
-          },
-          audio: false,
-        });
-        if (!this.current(context)) {
-          camera.getTracks().forEach((track) => track.stop());
-          return;
-        }
-        const track = camera.getVideoTracks()[0];
-        if (!track || !context.videoSender) {
-          camera.getTracks().forEach((entry) => entry.stop());
-          throw new Error("No camera track is available.");
-        }
-        try {
-          await context.videoSender.replaceTrack(track);
-        } catch (error) {
-          camera.getTracks().forEach((entry) => entry.stop());
-          throw error;
-        }
-        if (!this.current(context)) {
-          camera.getTracks().forEach((entry) => entry.stop());
-          return;
-        }
-        context.camera = camera;
-        track.onended = () => {
-          if (this.current(context) && context.camera) {
+        if (!switching || !this.current(context)) return;
+      } else if (switching) {
+        return;
+      }
+      if (
+        facing &&
+        !navigator.mediaDevices.getSupportedConstraints().facingMode
+      )
+        throw new Error("This browser cannot select a front or back camera.");
+      const camera = await navigator.mediaDevices.getUserMedia({
+        video: {
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+          frameRate: { ideal: 15, max: 30 },
+          ...(facing ? { facingMode: { exact: facing } } : {}),
+        },
+        audio: false,
+      });
+      if (!this.current(context)) {
+        camera.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      const track = camera.getVideoTracks()[0];
+      if (!track || !context.videoSender) {
+        camera.getTracks().forEach((entry) => entry.stop());
+        throw new Error("No camera track is available.");
+      }
+      try {
+        await context.videoSender.replaceTrack(track);
+      } catch (error) {
+        camera.getTracks().forEach((entry) => entry.stop());
+        throw error;
+      }
+      if (!this.current(context)) {
+        camera.getTracks().forEach((entry) => entry.stop());
+        return;
+      }
+      context.camera = camera;
+      track.onended = () => {
+        if (this.current(context) && context.camera === camera) {
+          this.callbacks.notice({
+            type: "error",
+            message:
+              "Camera capture ended. Voice remains connected; share the camera again to resume video.",
+          });
+          void this.stopCamera(context).catch(() =>
             this.callbacks.notice({
               type: "error",
               message:
-                "Camera capture ended. Voice remains connected; share the camera again to resume video.",
-            });
-            void this.stopCamera(context).catch(() =>
-              this.callbacks.notice({
-                type: "error",
-                message:
-                  "Camera stopped, but its context update failed. Restart before asking about the current view.",
-              }),
-            );
-          }
-        };
-        this.callbacks.preview(camera);
+                "Camera stopped, but its context update failed. Restart before asking about the current view.",
+            }),
+          );
+        }
+      };
+      this.callbacks.preview(camera);
+      try {
         this.send(context, {
           type: "session.instructions.append",
           delegation_id: null,
           content:
             "Camera sharing has started. Use new frames to describe the current view. Do not announce this change.",
         });
+      } catch {
+        this.callbacks.notice({
+          type: "error",
+          message:
+            "Camera is sharing, but its context update failed. Restart before asking about the current view.",
+        });
       }
     } catch (error) {
-      this.callbacks.notice({
-        type: "error",
-        message:
-          error instanceof Error
-            ? error.message
-            : "Camera access failed. Voice remains available.",
-      });
+      if (this.current(context))
+        this.callbacks.notice({
+          type: "error",
+          message: `Camera ${switching ? "switch" : wasSharing ? "stop" : "access"} failed. Camera is off; voice remains available. ${
+            error instanceof Error ? error.message : "Try another camera."
+          }`,
+        });
     } finally {
       context.videoBusy = false;
     }
@@ -414,6 +431,7 @@ export class LiveSession {
     camera?.getTracks().forEach((track) => track.stop());
     this.callbacks.preview(null);
     await context.videoSender?.replaceTrack(null);
+    if (!this.current(context)) return;
     this.send(context, {
       type: "session.instructions.append",
       delegation_id: null,

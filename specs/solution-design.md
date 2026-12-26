@@ -33,6 +33,13 @@ The UI indicates progress, supports cancel during connection, and never enables 
 6. On separate camera user action, request video permission; use the pre-negotiated sender's `replaceTrack(videoTrack)`, show that track locally and clearly mark it shared. To stop: replace with null, stop capture, clear preview and signal camera-off context. Audio continues. On resume, request/attach a live track and signal new frames. Handle device loss and browser track `ended`. If video was not negotiated or rejected, explain that a new session is required.
 7. Audio and video use WebRTC media tracks; do not send `session.input_audio.append` or expect output audio chunks on the data channel. Audio playback may require a user gesture when autoplay is blocked.
 
+The shared camera control offers browser-default, front and back facing
+selection. A change while sharing stops the old capture before requesting the
+selected facing, accommodating devices that cannot open both cameras at once.
+The replacement uses the existing video sender without restarting audio. If
+selection or capture fails, the camera remains off and the user can choose
+another option; a request completing after session close is stopped.
+
 The prompt for sharing-off should say earlier images are historical and there is no current view. This is a behavioral aid, **not** a data deletion guarantee: previously shared frames and buffered frames may remain in context or in delegated work.
 
 ### 2.3 Stop, failure and switching
