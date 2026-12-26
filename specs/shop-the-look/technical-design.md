@@ -475,6 +475,16 @@ behavior on the actual deployment before promising it. Otherwise speak an
 initial acknowledgement and a grounded summary after tool completion while
 still rendering primary cards early.
 
+The scenario's Live and delegated Responses instructions request a concise
+category-level summary, with empty and partial failures disclosed, rather than
+narrating individual products by default. An explicit question about a
+particular item may be answered using returned details when it can be identified;
+otherwise the assistant should ask the user to describe it. The model receives
+neither the browser's scroll position nor shortlist selection, and there is no
+card-to-audio synchronization. Prompt instructions are probabilistic; verify
+spoken behavior with the target deployment rather than treating this policy as
+a guarantee.
+
 Use a server-owned request/revision ID and phase/category identifiers in typed
 events and outputs. A newer user request, recipient change, explicit
 cancellation or substantive correction invalidates earlier work; an ordinary

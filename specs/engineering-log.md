@@ -676,3 +676,32 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
   live-media test was run for this change.
 - One subagent owned the shopping presentation and focused browser tests; the
   lead implemented backend activity events, integration tests and documentation.
+
+### Shop spoken result summaries
+
+- Updated the shopping Live and Responses instructions to summarize returned
+  categories after searches instead of narrating individual cards by default.
+  Explicitly requested, identifiable items may still be discussed using
+  returned details; ambiguous references require clarification. The prompts
+  do not imply that the model knows which card is visible or shortlisted.
+- A focused check confirms both instructions are included in the session
+  configuration and remain specific to shopping; existing orchestration tests
+  cover returned products, empty and partial failures. The first test run found
+  the new suite nested inside another test; moving it to suite scope resolved
+  the failure. The focused 50 tests, build and formatting checks passed.
+- This is probabilistic model guidance, not deterministic audio/card
+  synchronization. No new Azure live-media evaluation was run, so adherence and
+  audible playback remain unverified. No subagent was used for this small,
+  tightly coupled instruction change.
+
+### Development WebSocket port conflict
+
+- Vite middleware had hot module replacement disabled, but Vite 8 separately
+  enabled its development WebSocket on port 24678. Two development instances
+  reproduced the warning even though both application servers were usable.
+  Disabling Vite's WebSocket as well removes the conflict without changing the
+  application's WebRTC media or Azure control sideband.
+- A regression test starts two application instances on separate loopback
+  ports and verifies both serve the client without the warning. It failed before
+  the change and passed afterward; build and typecheck also passed. No existing
+  process was stopped.

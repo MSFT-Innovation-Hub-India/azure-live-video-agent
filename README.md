@@ -160,6 +160,10 @@ From the repository root:
 npm run dev
 ```
 
+Development hot reload is disabled: refresh the browser after frontend changes
+and restart the server after backend changes. Vite's development WebSocket is
+disabled; the application's Azure control sideband is unaffected.
+
 Keep the terminal running and open **http://127.0.0.1:3000**. Choose
 **Live questions** on the landing page, select **Start conversation** and
 allow microphone access. Select **Share camera** if
@@ -197,6 +201,9 @@ purchase availability; the list is retrieved on demand from the catalog.
 **Search activity** shows the actual embedding and hybrid catalog-search steps,
 including failures, for the current request. Image embeddings use the whole
 shared frame; the agent may instead choose a text search.
+After a search, the assistant is instructed to summarize result categories
+rather than narrate individual cards. To discuss one item, describe it
+explicitly; the assistant cannot see which card you scrolled to or shortlisted.
 You can include a per-item budget, such as
 “trousers under 4,000 rupees,” and refine or clear it in conversation.
 Budget filtering supports INR per item; ambiguous or unsupported currencies

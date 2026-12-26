@@ -8,11 +8,44 @@ const args = '{"base_currency":"USD","quote_currency":"INR"}';
 
 afterEach(() => vi.unstubAllGlobals());
 
+describe("shopping spoken-result policy", () => {
+  it("sends summary and explicit-item guidance to both Live and delegated Responses", () => {
+    const config = loadConfig({
+      AZURE_OPENAI_ENDPOINT: "https://example-resource.openai.azure.com",
+    });
+    const shopping = getScenario("shop-the-look");
+    const options = sessionOptions(config, shopping);
+    expect(options).toMatchObject({
+      instructions: shopping.instructions,
+      delegation: {
+        responses: { instructions: shopping.backendInstructions },
+      },
+    });
+    for (const instructions of [
+      shopping.instructions,
+      shopping.backendInstructions,
+    ]) {
+      expect(instructions).toContain(
+        "rather than narrating individual products",
+      );
+      expect(instructions).toContain(
+        "unless the user specifically asks about a particular item",
+      );
+      expect(instructions).toContain("shortlist selection");
+      expect(instructions).toContain("ask the user to describe it");
+    }
+    expect(scenario.instructions).not.toContain(
+      "rather than narrating individual products",
+    );
+  });
+});
+
 describe("scenario-owned exchange rate tool", () => {
   it("registers the exchange-rate tool for Responses delegation", () => {
     const config = loadConfig({
       AZURE_OPENAI_ENDPOINT: "https://example-resource.openai.azure.com",
     });
+
     expect(sessionOptions(config, scenario)).toMatchObject({
       delegation: {
         type: "responses",
