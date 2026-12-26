@@ -1,5 +1,5 @@
 import request from "supertest";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/server/app.ts";
 import { loadConfig } from "../src/server/config.ts";
 import { Sessions } from "../src/server/sessions.ts";
@@ -22,6 +22,51 @@ describe("loopback session API", () => {
     };
     sessions = new Sessions({ create: async () => connection }, config);
     app = createApp(config, sessions);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("only proxies bounded image responses without following redirects", async () => {
+    const bootstrap = await request(app)
+      .get("/api/bootstrap")
+      .set("Host", host);
+    const cookies = bootstrap.headers["set-cookie"];
+    if (!cookies) throw new Error("Missing browser identity cookie.");
+    vi.spyOn(sessions, "image").mockReturnValue(
+      "https://images.example.com/item.jpg",
+    );
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("image", { headers: { "content-type": "image/jpeg" } }),
+      )
+      .mockRejectedValueOnce(new Error("redirect"))
+      .mockResolvedValueOnce(
+        new Response("text", { headers: { "content-type": "text/html" } }),
+      )
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array(2_000_001), {
+          headers: { "content-type": "image/jpeg" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetch);
+    const getImage = () =>
+      request(app)
+        .get("/api/shop/images/token")
+        .set("Host", host)
+        .set("Cookie", cookies);
+    await getImage()
+      .expect(200)
+      .expect("Content-Type", /image\/jpeg/);
+    expect(fetch).toHaveBeenCalledWith(
+      "https://images.example.com/item.jpg",
+      expect.objectContaining({ redirect: "error" }),
+    );
+    await getImage().expect(502);
+    await getImage().expect(502);
+    await getImage().expect(502);
   });
 
   it("provides safe bootstrap and prevents cross-origin session creation", async () => {

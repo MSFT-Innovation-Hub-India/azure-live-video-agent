@@ -27,6 +27,7 @@ configuration stay out of source control.
 | `src\client\index.html` | Browser page structure and accessible controls. |
 | `src\client\style.css` | Browser layout and visual styling. |
 | `src\client\main.ts` | Connects UI controls, session status, captions and server-originated tool activity. |
+| `src\client\scenario-views.ts` | Trusted client registry for scenario-owned pages and optional views. |
 | `src\client\live-session.ts` | Reusable WebRTC connection, microphone/camera capture and media lifecycle. |
 | `src\client\transcripts.ts` | Handles streaming user/assistant captions. |
 | `src\client\env.d.ts` | Type declarations for frontend tooling; not executable code. |
@@ -39,6 +40,8 @@ configuration stay out of source control.
 | `src\server\errors.ts` | Application errors and structured server logging helpers. |
 | `src\shared\contracts.ts` | Shared client/server data contracts. |
 | `src\scenarios\live-questions\index.ts` | Scenario-specific prompts, suggestions, tool schema and Frankfurter exchange-rate handler. |
+| `src\scenarios\live-questions\page.ts` / `page.css` | Live questions page layout. |
+| `src\scenarios\shop-the-look\` | Shopping-owned page, presentation, prompts, catalog adapter and policy. |
 
 Media travels directly between the browser and GPT-Live over WebRTC. The
 backend executes tools; the browser does not call Frankfurter directly.
@@ -76,8 +79,10 @@ and describes how coding subagents were used.
 | `.github\workflows\ci.yml` | Runs build, formatting, unit/documentation/deployment tests and mocked browser tests on Windows and Linux with Node 22.18. | GitHub Actions on pull requests, pushes to `main` and manual invocation; no Azure credentials, live tests or deployment. |
 | `playwright.config.ts` | Starts a local app on port 4173; configures Chromium-based browser tests, permissions and synthetic media. Uses installed Edge on Windows by default. | `npm run test:browser`. |
 | `tests\browser\experience.spec.ts` | Exercises UI/session behavior with mocked WebRTC/provider interactions. | Browser tests; no real Azure model calls. |
+| `tests\shop-the-look\` / `tests\browser\shop-the-look\` | Shopping-specific unit, session and synthetic-browser coverage. | Vitest and browser tests; no real Azure model calls. |
 | `playwright.live.config.ts` | Extends the browser configuration for a local app on port 4174, longer timeouts and synthetic spoken microphone input. | `npm run test:live`; real Azure usage. |
 | `tests\live\azure.spec.ts` | Checks real Azure WebRTC audio/video, backend exchange-rate tool results, assistant currency captions, visual word recognition and bounded close. | Live integration test; incurs Azure charges. |
+| `tests\live\shop-the-look\` | Opt-in shopping live tests using a synthetic spoken request and, for visual search, synthetic camera frames. | Live integration tests; incur Azure charges. |
 | `tests\live\fixtures\exchange-rate.wav` | Generated speech asking the currency question, with initial silence for connection setup. Not a recording of your microphone. | Default input for the live test. |
 
 The normal browser configuration uses synthetic camera/microphone devices and

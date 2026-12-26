@@ -12,6 +12,20 @@ The implemented **Live questions** scenario provides:
 - A server-side `get_exchange_rate` tool that looks up the latest available Frankfurter reference rate for a currency pair, such as USD to INR.
 - Reusable media/session/caption modules; scenario prompts and tools live separately under `src/scenarios`.
 
+The **Shop the Look** scenario adds text and automatic shared-camera-frame
+catalog search, with requested-category product rails and separately labeled
+companion suggestions. It keeps recipient style choices for the current
+session, asks rather than guessing, and does not infer a person's gender from
+appearance. Primary cards can appear before optional companions. Bounded live
+checks exercised the earlier implementation with a developer identity;
+relevance, hosted identity access and audible acknowledgement for this
+revision remain unverified.
+
+Choose an experience on the landing page to open its own layout. The pages
+share the conversation and media runtime, while shopping owns its product
+presentation. Returning to the landing page ends any active session.
+Catalog suggestions are not a shopping cart or a way to place orders.
+
 ## Contents
 
 - [Watch the demo](#watch-the-demo)
@@ -102,6 +116,18 @@ in `config/communication.json` unchanged for normal setup. No `VITE_*` variables
 or frontend configuration edits are needed, and Azure credentials stay on the
 Node.js backend.
 
+For **Shop the Look**, also configure the six `SHOP_*` settings documented in
+`.env.example`: the Search service and index, Vision endpoint, Foundry
+embeddings endpoint and deployment, and the exact approved product-image host.
+The existing index must use Vision multimodal `2023-04-15` image vectors and
+1,536-dimensional `text-embedding-3-small` text vectors. The backend identity
+needs effective access to the Search index, Vision and embedding deployment.
+These settings are separate from the Live model settings; the app neither
+creates resources nor grants roles. Confirm image-source usage rights before
+enabling the proxy. The selected index includes INR demo prices; these are not
+verified current retailer prices. It supplies no verified stock or purchase
+links.
+
 For localhost, leave `BIND_HOST`, `ALLOWED_HOSTS` and `ALLOWED_ORIGINS` unset:
 the app supplies loopback-only defaults for the selected port. Do not copy
 hosted-container settings into your local setup. Existing terminal environment
@@ -134,8 +160,9 @@ From the repository root:
 npm run dev
 ```
 
-Keep the terminal running and open **http://127.0.0.1:3000**. Select
-**Start conversation** and allow microphone access. Select **Share camera** if
+Keep the terminal running and open **http://127.0.0.1:3000**. Choose
+**Live questions** on the landing page, select **Start conversation** and
+allow microphone access. Select **Share camera** if
 wanted; camera sharing is off until you enable it. Ask
 **“How many Indian rupees is one US dollar?”** The trusted Node.js backend calls
 [Frankfurter's public v2 API](https://frankfurter.dev/) and returns the currencies,
@@ -147,6 +174,24 @@ conversation exercises that path. If it fails, see
 [Boundaries and troubleshooting](#boundaries-and-troubleshooting).
 Select **End** to stop media capture, then use **Ctrl+C** in the terminal to stop
 the server.
+
+To try shopping once configured, choose **Shop the Look** on the landing page and
+describe an item. If your preferred men's, women's, unisex or all styles are
+not known, the assistant asks before searching. It remembers your confirmed
+choice for the recipient during the session; say if the recipient or preference
+changes. Product categories are discovered from the catalog when shopping,
+with a short-lived server cache. Previous searches remain available as labeled history until
+**Clear results** or session end. You can include a per-item budget, such as
+“trousers under 4,000 rupees,” and refine or clear it in conversation.
+Budget filtering supports INR per item; ambiguous or unsupported currencies
+require clarification, and no currency conversion is performed.
+For image similarity, share the camera and ask about an item:
+the app automatically sends a current frame to the backend and Azure Vision
+for that search. Sharing is optional, the transfer is disclosed before sharing,
+and stopping the camera prevents new captures. The app does not save frames.
+Search uses the whole frame and the requested item's description; it does not
+isolate objects, and matches are suggestions rather than guaranteed matches.
+Additional Azure services incur usage charges.
 
 Frankfurter rates are the latest available **reference rates**, not live executable trading rates. The public service is keyless but has no uptime guarantee. A failed or unavailable lookup is reported as an error rather than replaced with a fabricated rate. The tool accepts `base_currency` and `quote_currency` as uppercase three-letter currency codes.
 
@@ -219,7 +264,11 @@ Camera sharing starts off and can be stopped/resumed without restarting audio. E
 
 `config/communication.json` contains portable server-side deployment defaults, voice, connection/close/lease timeouts and concurrency cap. It is schema-validated; unknown settings are rejected. Environment-specific endpoints and deployment targets belong in ignored environment files or Azure settings, not tracked configuration or documentation. The tested Azure endpoint rejects OpenAI's `speech_eagerness`, so it is intentionally absent.
 
-`src/scenarios/live-questions/index.ts` owns this scenario's metadata, conversational instructions, backend instructions, tool schema and read-only handler. Add future scenarios there and register them in `src/server/scenarios.ts`; the shared WebRTC code does not need modification. Additional scenarios and in-session switching are deliberately deferred for this first base-experience slice.
+`src/scenarios/live-questions/index.ts` owns the Live questions metadata,
+instructions, tool schema and read-only handler. Shopping-specific code lives
+under `src/scenarios/shop-the-look`. Register trusted scenarios in
+`src/server/scenarios.ts`; keep scenario-specific code separate from shared
+WebRTC modules. A scenario change requires a new isolated session.
 
 See the [workspace guide](docs/workspace-guide.md) for the source-file map,
 Playwright tests, TypeScript/Vite configurations, generated folders and what
@@ -247,6 +296,13 @@ npm run test:live
 Browser tests use synthetic microphone/camera devices, not your actual devices. On Windows they use installed Edge; set `PLAYWRIGHT_CHANNEL=chrome` to use installed Chrome. On other platforms install Playwright's Chromium if it is missing (`npx playwright install chromium`).
 
 The live test uses a checked-in synthetic WAV to ask the USD-to-INR question over the microphone, exercises the backend tool, checks the spoken-response captions, and verifies WebRTC audio/video, visual word recognition and graceful close. Set `LIVE_AUDIO_FILE` to an absolute path to use a different synthetic WAV; allow around 30 seconds of initial silence for connection setup. No real user recording is needed.
+
+For the opt-in shopping live tests, configure the `SHOP_*` settings first and
+provide a synthetic WAV with a shopping request and initial silence. Set
+`LIVE_SHOP_TEST=1` and run `npm run test:live -- shop-azure` for a text request;
+for an image request use `LIVE_SHOP_IMAGE_TEST=1` and
+`npm run test:live -- shop-image-azure`. The latter test generates a synthetic
+camera scene and automatically submits a frame. Both call Azure and incur usage charges.
 
 Headless tests disable GPU video acceleration because the tested environment's accelerated path ended camera capture before video packets were sent. Normal interactive browsers retain their own settings. If real-device sharing ends, the UI reports it and keeps voice available; retry sharing or check the browser's camera/graphics settings.
 

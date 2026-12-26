@@ -197,3 +197,379 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
   watch page. See [Google's recrawling guidance](https://developers.google.com/search/docs/crawling-indexing/ask-google-to-recrawl)
   and [video guidance](https://developers.google.com/search/docs/appearance/video).
   No Azure runtime, deployment or video settings were changed.
+
+### Shop the Look requirements discovery
+
+- 2026-12-25: Reviewed the earlier multimodal shopping demo and performed a
+  read-only schema inspection of the requested catalog. Its field layout differs
+  from the reference demo: the requested index has a searchable description,
+  an image filepath and a 1,024-dimensional image vector, but no dedicated
+  category, price, product URL or image URL fields. A single sampled filepath
+  was not an HTTPS URL; this is not evidence that images are inaccessible or
+  that any particular storage mapping is correct.
+- Azure MCP's initial schema request returned 401; a read-only request using
+  the existing Azure CLI identity succeeded. The cause of the MCP failure is
+  unverified. No credentials, product data, resource identifiers or endpoints
+  were recorded here; no cloud configuration was changed.
+- A vector's dimensions do not establish which embedding model created it.
+  Azure's documentation requires compatible embedding models and describes
+  each image vector as representing the whole image. Verify model/version and
+  decide how to obtain a consented, correctly targeted still before committing
+  to image search. Do not infer backend access to Live's WebRTC frames.
+- Added a draft [scenario requirements specification](shop-the-look/functional-requirements.md).
+  Image-consent and item-selection UX, source-image access, categorization and
+  live-test authorization remain open; detailed design and implementation
+  depend on resolving them.
+- The clarification form returned that the user was unavailable and requested
+  pragmatic defaults. Documented a proposed
+  [technical design](shop-the-look/technical-design.md) with per-still consent,
+  a manual targeting fallback, clearly inferred categories and no assumption
+  of permission for billable live tests. Image-source access and embedding
+  provenance remain evidence gates, not solved by these defaults.
+- Microsoft documents retirement of Azure Vision Image Analysis on
+  September 25, 2028 and recommends image-embedding alternatives. The notice
+  explicitly scopes the retired API to `/imageanalysis`; applicability to
+  `/computervision/retrieval` remains unverified. A future embedding replacement
+  may require reindexing because models are not interchangeable. This is a
+  planning risk, not authorization to modify the index.
+- Further read-only discovery found no vectorizer in the target index and no
+  indexer targeting it. A Search service identity has a role on a candidate
+  AI Services resource, but this does not establish index embedding provenance
+  or application identity access. No source mapping for the catalog's image
+  filepaths was found. Obtain the catalog owner's indexing/source information
+  and verify backend access before enabling real image or vector retrieval;
+  neither a matching dimension nor the earlier demo proves compatibility.
+- Started a standalone scenario-owned results component with inferred category
+  labels, keyboard-scrollable groups and safe text/image fallbacks. It accepts
+  only opaque same-origin product-image paths; the corresponding backend
+  endpoint is not implemented and must not redirect externally. The component
+  is not registered, mounted or connected to search, so it is not a working
+  Shop the Look scenario.
+- Component development used synthetic browser fixtures only. Build/typecheck,
+  formatting, 69 Vitest cases and all six browser tests passed. An initial
+  Vitest placement would have required a browser before the existing CI install
+  step, so the four component checks were moved to the Playwright suite. No
+  live model or embedding test, manual accessibility review or deployment was
+  performed.
+
+### New Shop the Look catalog discovery
+
+- 2026-12-26: The user supplied a new catalog and its indexing pipeline.
+  Read-only Search schema and statistics confirmed 42,531 documents, category
+  and image URL fields, a 1,024-dimensional non-retrievable `imageVector`,
+  and a 1,536-dimensional non-retrievable `textVector`. No query-time vectorizer
+  is configured. The pipeline specifies Vision multimodal model `2023-04-15`
+  and `text-embedding-3-small`, respectively; its local recorded verifier
+  reports successful representative search modes and five missing image URLs.
+  No new embedding or live search evaluation was performed.
+- The pipeline keeps images at an external retailer CDN and deliberately
+  excludes intimate apparel. It has no price, inventory, brand or purchase-link
+  fields. Its image-query helper uses URLs, so camera-byte handling and safe
+  CDN delivery need separate implementation and verification.
+- Read-only role inspection found the existing application identity's direct
+  Foundry model role, but no direct Search or Vision role at the checked scopes.
+  Group-based/effective access and network reachability were not tested. No
+  roles, Azure resources or deployment settings were changed.
+- The pipeline's Vision error path can include input and provider responses in
+  exceptions. A live adapter must not copy that behavior, because queries and
+  image locators may contain private information.
+
+### Shop the Look implementation
+
+- Implemented the scenario as separate prompts, catalog tool, adapter and
+  presentation within the existing WebRTC shell. Text search combines keyword
+  retrieval with compatible image and text vectors; image search requires a
+  separately approved, transient still and permits a keyboard-controlled crop.
+  Categories use catalog metadata, with conservative single-category matching.
+- Added session-owned capture challenges, cancellation and timeout, stale
+  search suppression, and opaque product-image references. The image proxy
+  restricts destinations to an explicitly configured host and rejects
+  redirects, unsupported types and oversized responses. Catalog and provider
+  errors are sanitized; no image, query, transcript or endpoint is logged.
+- Synthetic checks covered the catalog adapter, API ownership, capture
+  lifecycle, stale results, browser JPEG compatibility, grouped results and
+  existing scenario behavior. A standalone capture is not an automatically
+  identified object: targeted matching requires the user to select the region.
+  Provider continuation ordering under overlapping real delegations remains
+  unverified even though synthetic stale-result suppression passes.
+- No live model, embedding, Search, CDN or spoken-acknowledgement test was run;
+  real relevance, effective identity access, network reachability, image-source
+  rights and manual accessibility remain release gates. Runtime settings
+  must be supplied privately. No Azure resource, role or deployment was changed.
+
+### Shop the Look live verification
+
+- 2026-12-26: With the user's authorization, configured ignored local runtime
+  settings from the supplied indexing pipeline. The signed-in developer identity
+  read the catalog and ran two bounded text searches. A catalog image
+  self-retrieval returned its source first. A synthetic speech and video
+  session completed a catalog search, loaded a product image, exchanged audio
+  and video, and showed a search-related assistant caption before results.
+  These observations do not establish hosted-identity access or general
+  matching quality.
+- An initial live cropped-image request stalled: the assistant asked for still
+  approval but did not call the tool that opens the approval controls. Changed
+  the instructions to delegate image requests before asking the user to approve
+  the still, which remains protected by the server-side consent challenge.
+  Two subsequent bounded synthetic image flows completed; the latter verified
+  that the selected crop produced one group for the requested category.
+- The first live-test selector used a Windows path as a Playwright regex and
+  matched no tests; a filename pattern selected the intended test. This was
+  a runner invocation issue, not evidence about the application.
+- Search-related captions appeared before results and inbound audio was
+  observed during one live text-search test; that does not prove that the
+  acknowledgement was audibly played. Representative relevance, CDN usage
+  rights, manual accessibility, hosted managed-identity access and overlapping
+  real delegation behavior remain unverified. No Azure resource or role was
+  modified and the application was not deployed.
+
+### Accumulated shopping results and scenario views
+
+- 2026-12-26: User observation showed sequential searches replaced prior
+  category cards. The browser now retains completed groups for the current
+  session, merges matching labels and product IDs, preserves prior results on
+  empty or failed searches, and offers an explicit clear control. Results
+  remain bounded and are cleared on session end or scenario change.
+- Keeping cards alone was insufficient: the server previously revoked their
+  image tokens when a later search began. Image references are now
+  session-owned, deduplicated and bounded across searches, while ownership
+  checks and close cleanup remain in effect. Clearing the visible list does
+  not revoke image references before session close.
+- A trusted static client registry mounts scenario-owned views inside the
+  common media and conversation shell. This keeps future scenario presentation
+  out of the generic controller without navigating away from an active WebRTC
+  session. The shopping list is not a cart, checkout or order integration.
+- The integrated build, 108 unit/API tests and 14 synthetic browser tests
+  passed. The first targeted browser invocation found its test port occupied;
+  the listener exited before retry, and no process was terminated. No new
+  billable live test or Azure deployment was performed for this change.
+
+### Shopping search not invoked in a user session
+
+- 2026-12-26: A user screenshot showed an assistant saying it could not open
+  live product listings while backend activity still showed no tool calls.
+  The screenshot did not include the scenario selector, so it does not
+  establish which scenario was active or why no call was reported.
+- The running app advertised both scenarios and defaulted to Live questions,
+  which has no catalog tool. Shop the Look must be selected before starting a
+  new session; its catalog is searchable but does not provide authoritative
+  brand, current price, inventory or retailer purchase links. A previous
+  bounded live catalog search passed; it does not prove this session searched
+  successfully. The next check is an explicit catalog request in a fresh
+  Shop the Look session, observing backend activity and results.
+
+### Automatic frames for shopping
+
+- 2026-12-26: User rejected per-search snapshot and crop prompts. Shop the Look
+  now discloses frame transfer before optional camera sharing and automatically
+  supplies one current frame when a visual catalog search requests it. The
+  server retains session-bound, single-use requests and image validation.
+  Camera-off, session close and superseded encoding do not send a stale frame;
+  a frame already submitted cannot be recalled.
+- A whole-frame image embedding does not isolate a particular object. Image
+  retrieval now also uses a compatible target-description vector and keyword
+  query; the model supplies the requested category and visible description.
+  This may improve focus but is not localization or proof of relevance.
+- Build, 113 unit/API tests and 13 synthetic browser tests passed. Two bounded
+  synthetic live sessions were run with the local developer identity. The
+  second verified exactly one successful automatic frame upload, a requested
+  category group and a loaded catalog image; the first ended without waiting
+  for image loads, so it did not establish that behavior. These checks do not
+  establish representative relevance, real-device behavior, hosted identity
+  access or that a user heard an acknowledgement. No Azure resource or
+  deployment was changed.
+- A later browser-suite run reported an occupied Vite WebSocket port while
+  parallel local app processes were running; all 13 tests passed. No existing
+  process was stopped, and this warning does not establish hot-reload health.
+
+### Proposed shopping relevance and scenario pages
+
+- 2026-12-26: User reported that a visual multi-category shopping request
+  included unrelated categories. Current shopping code passes an empty category
+  for multi-category requests and only filters the returned candidates when a
+  single category is set. This is a plausible contributor, not proof of the
+  individual session's exact model arguments or sole cause.
+- The supplied catalog pipeline defines filterable category, `gender`,
+  `season` and `usage` fields and records a gender/category filter check.
+  The current app selects category metadata and applies its single-category
+  check after retrieval, but does not select or filter by `gender`, `season`
+  or `usage`. Actual live index values, field coverage and filter support were
+  not rechecked for this documentation update.
+- Updated proposed requirements and design for a generic landing page and
+  scenario-owned pages, explicit per-recipient product preferences, strict
+  requested-category filtering, optional compatible secondary suggestions,
+  progressive display, climate context and an accessible immersive layout.
+  Do not infer a person's gender or department from visual appearance; use a
+  stated or confirmed shopping preference instead. Treat catalog labels as
+  product metadata, not identity. No application code, Azure resources or
+  deployment were changed for this specification update.
+- Current `latestOnly` cancellation and one final tool result do not establish
+  safe multi-phase behavior or early grounded speech. Verify request/phase
+  correlation and actual provider continuation before implementation claims.
+  Relevance, catalog coverage, complementary policy and measured latency
+  remain open; the recorded implementation estimate is preliminary.
+
+### Shop catalog schema and metadata check
+
+- A read-only Entra-authenticated index and facet query succeeded against the
+  selected catalog. Category, department, season, usage and colour metadata
+  fields are retrievable, filterable and facetable. The catalog reported
+  42,531 records and the department values Men, Women, Unisex, Boys and Girls.
+  Season facets included Summer, Fall, Winter, Spring and 21 blank values.
+  Article-type labels include `Tshirts`, `Trousers`, `Shorts` and `Sunglasses`.
+- Two count-only checks combining an exact article type with Men or Unisex
+  returned only the requested category and departments in their facets. This
+  validates that simple filter shape against the live index, not the complete
+  hybrid/vector search pipeline or the suitability of any particular result.
+- The same schema check confirmed non-retrievable, searchable image and text
+  vector fields with 1,024 and 1,536 dimensions respectively. Schema shape
+  alone does not establish embedding provenance or semantic compatibility.
+- Two read-only hybrid queries using a synthetic unit vector, pre-filtering,
+  and Men-or-Unisex department constraints returned 20 records apiece; every
+  returned record matched its requested article type and department. No model
+  or embedding service was invoked. This checks the Search request shape and
+  filtering, not end-to-end embedding behavior or relevance.
+
+### Scenario-owned shopping experience
+
+- Implemented the landing page and separately registered scenario layouts over
+  the shared WebRTC runtime. Navigation confirms an active-session exit,
+  stops capture, waits for bounded close and suppresses stale events.
+- Shopping now validates a bounded category and department policy before
+  querying and checks returned metadata again. User-stated preferences and
+  unisex inclusion choices are session-only and isolated by designated
+  recipient; appearance, voice and relationships are not evidence of a
+  department preference. An explicitly exclusive request suppresses
+  companions, and multiple requested categories do not add companions.
+- Request-correlated primary cards arrive before optional secondary cards;
+  distinct request/recipient history, terminal status, explicit errors and
+  accessible horizontal rails preserve context across searches. No separate
+  early spoken continuation is claimed. Whole-frame embeddings do not isolate
+  the target item or establish visual similarity or outfit compatibility.
+- The integrated build and formatting check passed, along with 155 unit/API
+  and 21 synthetic browser tests. The browser runner reported an occupied Vite
+  HMR port but completed all tests; no unrelated process was stopped. An
+  initially broken documentation heading link was corrected before the final
+  passing run.
+- Three subagents handled the shopping backend, shopping presentation and
+  scenario navigation in separate file scopes. The integration used no new
+  billable model/embedding test and made no deployment or Azure resource
+  changes. The new tool schema and conversational interpretation, real
+  search relevance, audible acknowledgement, hosted identity, manual
+  screen-reader use and real-device behavior remain unverified. A separately
+  authorized, bounded live evaluation and representative relevance review
+  are the next acceptance checks.
+- These are aggregate schema and metadata observations, not evidence that
+  any particular item is relevant, available for purchase or correctly
+  classified. A missing season must not exclude an otherwise suitable result;
+  seasonal context is a soft signal, not a weather forecast.
+
+### Shop carousel containment
+
+- The user observed product cards extending outside their result frame. A
+  grid item's automatic minimum width expanded the rail beyond the available
+  space; allowing the category group to shrink confines overflow to its
+  horizontally scrollable rail.
+- Synthetic browser checks reproduced the overflow at desktop and mobile
+  widths before the fix. Afterward, 16 shopping browser tests passed,
+  including primary and secondary frame bounds, keyboard scrolling and access
+  to the last card. The build, formatting and documentation-link checks
+  passed. The test server reported the known occupied HMR port; no existing
+  user process was stopped.
+
+### Shop catalog price evidence
+
+- Read-only index inspection confirmed `price` is retrievable, filterable,
+  sortable `Edm.Int32` and `currency` is retrievable, filterable, sortable
+  `Edm.String`. At the check, all 42,531 records had INR and non-null prices.
+  The supplied indexing pipeline generates demo prices; they are not verified
+  current retailer offers.
+- Read-only synthetic-vector hybrid queries with strict and inclusive upper
+  bounds, a decimal upper bound, an inclusive range and a strict lower bound
+  each succeeded and returned only records meeting the specified price and
+  currency constraints. These checks do not exercise conversational parsing,
+  embeddings, image search or the application integration.
+- Implemented validated INR catalog prices and per-item budget bounds in
+  scenario-owned search and cards. Budget prefilters and returned records are
+  checked independently; identified recipients retain their own session
+  budget. The focused backend tests cover boundaries, invalid prices,
+  follow-ups and cancellation; browser tests cover displayed prices and stale
+  updates. The full unit suite passed (188 tests), the shopping browser suite
+  passed (19 tests), and build and formatting checks passed.
+- A Windows path passed directly as a Playwright file regex matched no tests;
+  rerunning with the scenario name matched and passed the intended suite. The
+  known occupied HMR-port warning remained; no other process was stopped.
+  Actual spoken budget interpretation and the empty-range Azure Search filter
+  have not been verified live. The synthetic queries do not establish either.
+
+### Shop shoe and sock search
+
+- The screenshot showed field definitions, not category values. Read-only
+  aggregate facets confirmed that generic shoes span several article types
+  within a Shoes subcategory, while Socks is an article type. The existing
+  allowlist had neither generic shoes nor socks and treated an unspecified
+  catalog range as requiring clarification. This explains the identified code
+  limitations, not the exact unrecorded arguments from the user's session.
+- The Shoes subcategory contains two Sandals records and the Socks subcategory
+  includes Booties. A reviewed shoe article-type mapping and an exact Socks
+  mapping therefore constrain and revalidate results. A separate range
+  selection defaults to all supported catalog ranges when unspecified,
+  remains visible and correctable, and does not infer a person's preference.
+  Stated recipient preferences and budgets retain their existing isolation.
+- Read-only hybrid queries with a synthetic vector, a men's/unisex range and
+  an INR price ceiling returned 20 shoes and 20 socks, with no records outside
+  their respective reviewed categories, range or price constraints. They do
+  not verify embeddings, relevance, spoken interpretation or deployed
+  behavior. The focused backend and documentation checks passed (142 tests),
+  as did the shopping browser suite (19 tests), build and formatting.
+  Browser testing again reported the occupied HMR port; no process was stopped.
+
+### Shop dynamic taxonomy and style confirmation
+
+- The previous category and shoe-type allowlists required code changes when
+  the catalog changed. Shopping now discovers master categories, subcategories,
+  article types and master/subcategory relationships from bounded Search
+  facets, lazily on first shopping use with a 60-second process cache. A
+  separate reviewed companion policy remains curated. The server validates
+  and escapes resolved field/value filters and rechecks returned metadata.
+  Taxonomy errors, ambiguity and truncation fail explicitly.
+- A read-only developer-identity check returned seven master categories,
+  44 subcategories and 135 article types. It resolved shoes to a subcategory
+  and socks to an article type. Synthetic-vector queries with recipient and
+  price constraints returned 20 records for each selected field with no
+  metadata constraint violations. Catalog classifications can be imperfect;
+  for example the Shoes subcategory includes records labeled Sandals. These
+  checks do not prove relevance.
+- The initial live taxonomy attempt timed out after ten seconds; repeated
+  credential acquisition for each facet query was a possible contributor,
+  not a proven cause. One token per refresh and a bounded 30-second deadline
+  resolved the observed failure on the next check.
+  A timeout is now reported distinctly from a user cancellation.
+- Unknown recipient style choices now require a stated or confirmed selection
+  before a search, rather than silently defaulting to all. A tentative garment
+  styling suggestion is not proof of a person's identity or preference.
+  Recipient choices stay session-local; spoken confirmation and correct
+  real-time model tool use remain unverified. Prompt instructions and
+  model-provided tool arguments are not independent proof of confirmation.
+- One subagent implemented the taxonomy adapter and its tests; the lead
+  integrated orchestration, presentation, documentation and tests. No Azure
+  resources were changed and no billable model or embedding test was run.
+  The final unit/integration suite passed (235 tests), as did the shopping
+  browser suite (19 tests), build, typecheck and formatting. The known
+  occupied HMR-port warning did not prevent the browser tests from passing.
+
+### Shop layout and latency assessment
+
+- The supplied print capture shows expanded shopping history; its reflow does
+  not establish the live viewport layout. The shopping stylesheet uses equal
+  desktop columns, while captions are bounded and result history can grow.
+- The tool emits primary groups before it finishes optional companion searches,
+  but the sideband sends its function output and requests model continuation
+  only after the handler completes. This can put cards ahead of grounded speech;
+  no stage-level or end-to-end live latency was measured in this assessment.
+- Text and vision vectorization are currently sequential, and per-category
+  searches can repeat compatible work. Taxonomy refresh and product image
+  fetching are other possible contributors, not established bottlenecks.
+  Measure privacy-safe stage durations on cold and warm runs before prioritizing
+  parallelization, request-scoped reuse or taxonomy warming. Earlier grounded
+  speech needs provider-validated continuation and cancellation behavior.

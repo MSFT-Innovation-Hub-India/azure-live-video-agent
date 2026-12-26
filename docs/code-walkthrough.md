@@ -53,7 +53,8 @@ codecs and connection information, not the audio/video itself. The browser
 1. [`client/main.ts`](../src/client/main.ts) loads `GET /api/bootstrap`.
    [`createApp()`](../src/server/app.ts) returns scenario summaries, model, voice
    and timeouts, and sets an opaque browser-ownership cookie.
-2. Clicking **Start conversation** calls
+2. The user selects a trusted scenario on the landing page, opening its own
+   registered layout. Clicking **Start conversation** calls
    [`LiveSession.start()`](../src/client/live-session.ts). It requests microphone
    access, creates `RTCPeerConnection`, adds audio tracks, reserves a send-only
    H.264 video transceiver and creates the `oai-events` data channel.

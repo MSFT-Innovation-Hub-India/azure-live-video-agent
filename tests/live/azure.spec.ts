@@ -66,6 +66,9 @@ test("Azure WebRTC media and trusted exchange-rate function round trip", async (
     Object.defineProperty(window, "liveTestPeers", { value: peers });
   });
   await page.goto("/");
+  await page
+    .getByRole("button", { name: "Live questions", exact: true })
+    .click();
   await page.getByRole("button", { name: /Start conversation/ }).click();
   try {
     await expect(page.locator("#connection")).toHaveAttribute(

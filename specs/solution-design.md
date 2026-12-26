@@ -55,12 +55,24 @@ On switch: stop accepting A tasks; cancel where safe or quarantine completion un
 
 | Shared reusable modules | Scenario-specific modules |
 |---|---|
-| Browser shell, scenario selector, WebRTC transport, media controls, playback and caption state | Name, description, prompt and optional visual instructions |
+| Landing page, reusable WebRTC transport, media controls, playback and caption state | Page layout, name, description, prompt and optional visual instructions |
 | Server session broker, identity, authorization, event router, lifecycle and telemetry | Approved delegation deployment/settings and domain policy |
 | Registry validation, tool dispatcher, schemas, common timeouts/idempotency and audit interfaces | Tool definitions and handlers, dependencies, input/output schemas, confirmations, fixtures and tests |
 | Error mapping, standardized status and accessibility | Domain-specific interpretation and escalation |
 
 Dependency direction is `scenario → shared contracts`, never `shared media → scenario`. Scenarios are trusted versioned build/deployment artifacts, not arbitrary scripts uploaded by a browser user. A registry binds a stable ID/version to its reviewed manifest and server-side handlers. The client sees only safe summary metadata.
+
+The browser uses a generic scenario landing page and routes to a trusted
+registered scenario-owned page *before* starting a session. Each page
+may compose the reusable preview, controls, captions, media/session client and
+error components in its own layout; it does not duplicate or fork the WebRTC
+runtime. A route is selected from a static build-time registry, and the server
+independently authorizes the scenario and tools. Navigating away during a
+session must confirm the exit, stop capture, close the old session and suppress
+late events before opening another scenario. Direct links and unknown scenario
+IDs require the same validation. The registered shopping view owns its result
+and capture UI; Live questions does not mount it. This registry is reviewed
+application code, not a server-provided module URL or a plugin sandbox.
 
 ### 4.2 Authoring a scenario
 

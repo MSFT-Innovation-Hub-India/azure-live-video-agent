@@ -1,0 +1,158 @@
+.shop-context {
+  border-left: 3px solid #2b8c80;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  padding-left: 0.75rem;
+}
+
+.shop-history {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+.shop-request {
+  border: 1px solid #aebdb9;
+  border-radius: 1rem;
+  min-width: 0;
+  padding: clamp(0.75rem, 2vw, 1.25rem);
+}
+
+.shop-request--previous {
+  border-style: dashed;
+}
+
+.shop-request__context {
+  font-size: 0.95rem;
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+}
+
+.shop-request__preference {
+  overflow-wrap: anywhere;
+}
+
+.shop-request__preference:empty {
+  display: none;
+}
+
+.shop-request__error:not(:empty) {
+  border-left: 3px solid #a34a34;
+  padding-left: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.shop-request__error:empty {
+  display: none;
+}
+
+.shop-request__secondary--visible {
+  background: #eaf5f1;
+  border: 1px solid #a2cec0;
+  border-radius: 0.75rem;
+  color: #173d35;
+  margin-top: 1.25rem;
+  padding: 1rem;
+}
+
+.shop-request__primary h4,
+.shop-request__secondary h4 {
+  margin: 0 0 0.75rem;
+}
+
+.shop-results {
+  display: grid;
+  gap: 1.5rem;
+  min-width: 0;
+}
+
+.shop-results__group {
+  min-width: 0;
+}
+
+.shop-results__heading {
+  margin: 0 0 0.75rem;
+}
+
+.shop-results__row {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 0.25rem;
+}
+
+.shop-results__row:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.shop-results__list {
+  display: flex;
+  gap: 1rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.shop-results__card {
+  flex: 0 0 min(12rem, 80%);
+  min-width: 0;
+  position: relative;
+}
+
+.shop-results__image,
+.shop-results__image-fallback {
+  aspect-ratio: 1;
+  display: block;
+  width: 100%;
+}
+
+.shop-results__image {
+  object-fit: contain;
+}
+
+.shop-results__image-fallback {
+  align-content: center;
+  border: 1px solid currentColor;
+  box-sizing: border-box;
+  padding: 1rem;
+  text-align: center;
+}
+
+.shop-results__description {
+  overflow-wrap: anywhere;
+}
+
+.shop-results__price {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.shop-results__price-accessible {
+  clip-path: inset(50%);
+  height: 1px;
+  left: 0;
+  overflow: hidden;
+  position: absolute;
+  top: 0;
+  white-space: nowrap;
+  width: 1px;
+}
+
+.shop-status {
+  overflow-wrap: anywhere;
+}
+
+.shop-clear {
+  margin-bottom: 20px;
+}
+
+#shop-heading:focus-visible {
+  outline: 3px solid #2b8c80;
+  outline-offset: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shop-results__row {
+    scroll-behavior: auto;
+  }
+}

@@ -200,6 +200,93 @@ export function createApp(config: Config, sessions: Sessions) {
     sessions.heartbeat(owner(req.headers.cookie)!, req.params.id);
     res.sendStatus(204);
   });
+  app.post(
+    "/api/sessions/:id/captures/:requestId",
+    express.raw({ type: "image/jpeg", limit: "2mb" }),
+    (req, res) => {
+      if (!Buffer.isBuffer(req.body))
+        throw new AppError(400, "invalid_image", "Send a JPEG image.");
+      sessions.provideCapture(
+        owner(req.headers.cookie)!,
+        req.params.id,
+        req.params.requestId,
+        req.body,
+      );
+      res.sendStatus(204);
+    },
+  );
+  app.delete("/api/sessions/:id/captures/:requestId", (req, res) => {
+    sessions.provideCapture(
+      owner(req.headers.cookie)!,
+      req.params.id,
+      req.params.requestId,
+      null,
+    );
+    res.sendStatus(204);
+  });
+  app.get("/api/shop/images/:token", async (req, res) => {
+    const url = sessions.image(owner(req.headers.cookie)!, req.params.token);
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        redirect: "error",
+        signal: AbortSignal.timeout(8000),
+        headers: { Accept: "image/jpeg,image/png,image/webp" },
+      });
+    } catch {
+      throw new AppError(
+        502,
+        "image_unavailable",
+        "The product image is unavailable.",
+      );
+    }
+    const type = response.headers
+      .get("content-type")
+      ?.split(";")[0]
+      ?.trim()
+      .toLowerCase();
+    const length = Number(response.headers.get("content-length"));
+    if (
+      !response.ok ||
+      !type ||
+      !["image/jpeg", "image/png", "image/webp"].includes(type) ||
+      (Number.isFinite(length) && length > 2_000_000) ||
+      !response.body
+    )
+      throw new AppError(
+        502,
+        "invalid_product_image",
+        "The product image is unavailable.",
+      );
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > 2_000_000) {
+          await reader.cancel();
+          throw new AppError(
+            502,
+            "invalid_product_image",
+            "The product image is unavailable.",
+          );
+        }
+        chunks.push(value);
+      }
+    } catch {
+      throw new AppError(
+        502,
+        "invalid_product_image",
+        "The product image is unavailable.",
+      );
+    } finally {
+      reader.releaseLock();
+    }
+    res.type(type).send(Buffer.concat(chunks));
+  });
   app.post("/api/sessions/:id/close", (req, res) => {
     sessions.close(owner(req.headers.cookie)!, req.params.id);
     res.sendStatus(202);

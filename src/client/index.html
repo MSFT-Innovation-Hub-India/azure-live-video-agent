@@ -9,33 +9,39 @@
   <body>
     <div class="app">
       <header class="topbar">
-        <a class="brand" href="/" aria-label="Live Studio home"
+        <a class="brand" href="#/" id="home" aria-label="Live Studio home"
           ><span class="brand-mark">L<span></span></span
           ><span>Live Studio<small>AUDIO + VIDEO AGENT</small></span></a
         >
         <span class="transport-pill"><span></span> WebRTC / full duplex</span>
       </header>
       <main>
-        <section class="intro">
-          <div>
-            <p class="eyebrow">ONE CONVERSATION. MORE CONTEXT.</p>
-            <h1>Show it. Say it.<br /><span>Talk it through.</span></h1>
-            <p class="lede">
-              A live conversation that can listen, speak, and see what you
-              share. Start with your voice; bring the camera in when you need
-              it.
-            </p>
+        <section id="landing" class="landing" aria-labelledby="landing-heading">
+          <div class="intro">
+            <div>
+              <p class="eyebrow">ONE CONVERSATION. MORE CONTEXT.</p>
+              <h1 id="landing-heading" tabindex="-1">
+                Show it. Say it.<br /><span>Talk it through.</span>
+              </h1>
+              <p class="lede">
+                A live conversation that can listen, speak, and see what you
+                share. Start with your voice; bring the camera in when you need
+                it.
+              </p>
+            </div>
           </div>
-          <aside class="scenario-card">
-            <label for="scenario">YOUR SCENARIO</label
-            ><select id="scenario" disabled>
-              <option>Loading...</option>
-            </select>
-            <p id="scenario-description">Connecting to the local app...</p>
-            <div class="model-tag" id="model">Azure OpenAI / GPT-Live</div>
-          </aside>
+          <h2 class="landing-title">Choose an experience</h2>
+          <div id="scenario-list" class="scenario-list" aria-live="polite">
+            Loading experiences…
+          </div>
         </section>
-        <div class="workspace">
+        <section id="experience" hidden aria-label="Scenario experience">
+          <button id="back" class="back-button" type="button">
+            ← Back to experiences
+          </button>
+          <div id="scenario-page"></div>
+        </section>
+        <div id="shared-workspace" class="workspace" hidden>
           <section class="media-panel" aria-labelledby="camera-heading">
             <div class="panel-heading">
               <h2 id="camera-heading">Your view <span>LIVE INPUT</span></h2>
@@ -95,6 +101,7 @@
               ><span id="duration">00:00</span>
             </div>
             <p id="status" role="status">Loading the app configuration...</p>
+            <p id="camera-disclosure" class="privacy" hidden></p>
             <div class="controls">
               <button id="start" class="primary" disabled>
                 Start conversation <span aria-hidden="true">→</span>
@@ -107,6 +114,7 @@
                 class="secondary"
                 disabled
                 aria-pressed="false"
+                aria-describedby="camera-disclosure"
               >
                 Share camera
               </button>
@@ -164,6 +172,17 @@
             </p>
           </section>
         </div>
+        <section
+          id="scenario-content"
+          class="scenario-content"
+          hidden
+        ></section>
+        <p
+          id="navigation-status"
+          role="status"
+          class="navigation-status"
+          hidden
+        ></p>
         <div id="error" class="error" role="alert" hidden></div>
         <footer>
           <span>BUILT FOR NATURAL BACK-AND-FORTH</span

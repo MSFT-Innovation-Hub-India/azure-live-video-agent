@@ -1,6 +1,9 @@
 # Solution architecture
 
-**Status:** The local base communication slice and Frankfurter exchange-rate tool are implemented and verified with Azure GPT-Live using synthetic media. Multi-scenario and production architecture targets remain proposed; see [README](../README.md) for implemented scope.
+**Status:** The local app implements a generic landing page and distinct
+scenario-owned Live questions and Shop the Look page layouts using shared
+media and session components. Production architecture targets remain proposed; see
+[README](../README.md) for implemented scope.
 **Related:** [Functional requirements](functional-requirements.md), [NFRs](non-functional-requirements.md), [detailed design](solution-design.md), [engineering log](engineering-log.md).
 
 ## 1. Architecture principles and decisions
@@ -46,10 +49,16 @@ The **sideband WebSocket is not the primary media path**. It is a provider-docum
 
 | Boundary | Generic responsibility | Scenario-owned responsibility |
 |---|---|---|
-| Browser | Selector shell, permissions, preview, peer, playback, captions, lifecycle UI | Display name, description, optional presentation/configuration |
+| Browser | Landing page, permissions, preview, peer, playback, captions, lifecycle UI | Display name, description, page layout and optional presentation/configuration |
 | Backend | User auth, validated registry, session creation, delegation dispatch, policy enforcement, telemetry | Conversation and backend instructions, tool schemas/handlers, domain policies |
 | Azure | Entra-authenticated Live deployment and optional Responses deployment | Deployment selections approved for a scenario |
 | Integrations | Common authorization/timeout/idempotency abstractions | Specific adapters, domain validation, read/write semantics |
+
+**Presentation:** a trusted scenario landing page opens a
+scenario-owned page, which composes reusable media, caption and session
+components. Returning to the landing page or choosing another scenario closes
+the current isolated session; it does not transfer conversation state. See the
+[shopping design](shop-the-look/technical-design.md#51-landing-and-shopping-experience).
 
 ### Azure deployment
 

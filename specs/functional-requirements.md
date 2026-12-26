@@ -5,7 +5,12 @@
 
 **Terminology:** “Full duplex” means the model can listen while speaking and process the live camera input concurrently. The requested model accepts video input and produces audio/text; it does **not** imply generated or returned video.
 
-**Implementation slice:** The local implementation contains one live-questions scenario with a Frankfurter-backed exchange-rate tool. A synthetic spoken-question test verified the tool with Azure Live. Additional scenarios, in-call switching and production web sign-in are deferred. Full baseline acceptance is not claimed.
+**Implementation slice:** The local implementation contains a generic
+landing page and scenario-owned Live questions and Shop the Look layouts,
+composed with shared media and session controls. Returning to the landing page
+ends an active session; it does not transfer an in-call conversation.
+Production web sign-in is not implemented. Full baseline acceptance is not
+claimed.
 
 ## 1. Purpose and scope
 
@@ -21,7 +26,7 @@ Provide a reusable browser-based showcase for multiple scenarios using an Azure 
 
 | ID | Requirement | Acceptance criterion |
 |---|---|---|
-| FR-01 | Present an accessible scenario selector sourced from an approved registry, with a description and visible active scenario. | At least two registered test scenarios appear; selecting one sets its ID and description and unknown or disabled IDs cannot start a session. |
+| FR-01 | Present an accessible scenario selection landing page sourced from an approved registry, with a description and visible active scenario. | At least two registered test scenarios appear; selecting one opens its experience and unknown or disabled IDs cannot start a session. |
 | FR-02 | Support switching scenarios without a page reload, while isolating prompts, tools, task state and conversation context. | Switch from A to B during an active call: A is closed or boundedly terminated, B starts as a new session, old results cannot reach B, and B has only B's approved context and tools. Media permissions may need renewed user action; the UI clearly reports transition and failure. |
 | FR-03 | Establish browser-to-model audio and optional video on a single WebRTC peer connection; HTTPS is used for application signaling. Do not use WebSocket for primary audio/video. | Inspect browser peer statistics: outbound microphone and camera tracks and inbound audio exist on the peer; video and speech are not relayed as WebSocket media by the application backend. |
 | FR-04 | Support simultaneous user speech, model speech and live video analysis without imposing a push-to-talk or turn-based pipeline. | While the assistant is speaking and camera is active, speak a correction about a visible change; input remains live, the assistant can respond to the correction, and no UI design disables microphone capture during output. Evaluate interruption behavior rather than guarantee zero overlap. |
@@ -40,6 +45,7 @@ Provide a reusable browser-based showcase for multiple scenarios using an Azure 
 | FR-17 | Expose a documented scenario extension contract and validate scenario registration before use. | Add a second independent sample scenario by adding its manifest, prompts, tool handlers and tests; no edits to generic media/session/caption modules are required. |
 | FR-18 | Tell users they are interacting with AI, obtain required consent before media capture and before any recording/storage, and support user-controlled stopping. | Before capture, disclosure and controls are visible; no recording or persistent transcript is enabled by default, and revocation immediately stops the applicable local capture. |
 | FR-19 | The live-questions scenario shall expose `get_exchange_rate` with `base_currency` and `quote_currency` inputs, each an uppercase three-letter currency code. The trusted Node.js backend shall retrieve the latest available Frankfurter public v2 reference rate and return `base`, `quote`, `rate`, `date` and `source`. | For USD to INR, verify the server request targets Frankfurter's v2 rate endpoint and the result includes the requested pair, numeric rate, provider date and Frankfurter source. Reject invalid codes and report unsupported pairs or service failures explicitly without inventing a fallback rate. Clearly label rates as reference rates, not live executable trading rates. |
+| FR-20 | Present a generic landing page of trusted pre-baked scenarios; selecting one opens that scenario's own experience and implementation while reusing common runtime services. | Select two scenarios and observe distinct scenario-owned page layouts and only their registered tools. Unknown routes are rejected. Navigating away from an active session warns the user, closes the session and prevents stale state crossing scenarios. |
 
 ## 3. Scenarios and workflows
 

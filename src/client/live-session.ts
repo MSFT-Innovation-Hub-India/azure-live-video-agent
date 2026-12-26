@@ -9,6 +9,7 @@ export interface Callbacks {
   state: (state: SessionState, message: string) => void;
   event: (event: unknown) => void;
   notice: (notice: Notice) => void;
+  scenarioEvent?: (event: unknown) => void;
   preview: (stream: MediaStream | null) => void;
   muted: (muted: boolean) => void;
 }
@@ -242,6 +243,9 @@ export class LiveSession {
               type: notice.type,
               message: notice.message,
             });
+          } else if (notice.type === "scenario") {
+            if (this.current(context))
+              this.callbacks.scenarioEvent?.(notice.event);
           }
         } catch {
           this.callbacks.notice({
@@ -428,6 +432,21 @@ export class LiveSession {
       type: track.enabled
         ? "session.input_audio.unmute"
         : "session.input_audio.mute",
+    });
+  }
+
+  async provideCapture(requestId: string, image: Blob | null): Promise<void> {
+    const context = this.context;
+    if (!context?.id || !this.current(context))
+      throw new Error("The session is no longer active.");
+    if (!/^[a-f0-9-]{36}$/.test(requestId))
+      throw new Error("The image request is invalid.");
+    await api(`/api/sessions/${context.id}/captures/${requestId}`, {
+      method: image ? "POST" : "DELETE",
+      ...(image
+        ? { headers: { "Content-Type": "image/jpeg" }, body: image }
+        : {}),
+      signal: context.abort.signal,
     });
   }
 

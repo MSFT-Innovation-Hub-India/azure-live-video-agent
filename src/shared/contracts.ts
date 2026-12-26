@@ -24,10 +24,11 @@ export type SessionState =
   | "failed";
 
 export interface Notice {
-  type: "tool" | "error" | "closed" | "info";
+  type: "tool" | "error" | "closed" | "info" | "scenario";
   message: string;
   confirmed?: boolean;
   seconds?: number;
+  event?: unknown;
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

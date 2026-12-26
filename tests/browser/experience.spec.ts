@@ -24,6 +24,7 @@ async function mockLive(page: Page): Promise<void> {
       }
     }
     let channel: MockChannel;
+    const channels: MockChannel[] = [];
     class MockPeer extends EventTarget {
       iceGatheringState = "complete";
       connectionState = "connected";
@@ -42,6 +43,7 @@ async function mockLive(page: Page): Promise<void> {
       }
       createDataChannel() {
         channel = new MockChannel();
+        channels.push(channel);
         return channel;
       }
       async createOffer() {
@@ -82,6 +84,12 @@ async function mockLive(page: Page): Promise<void> {
           new MessageEvent("message", { data: JSON.stringify(event.detail) }),
         );
     });
+    window.addEventListener("test-old-live-event", (event) => {
+      if (event instanceof CustomEvent)
+        channels[0]?.onmessage?.(
+          new MessageEvent("message", { data: JSON.stringify(event.detail) }),
+        );
+    });
   });
   await page.route("**/api/sessions", (route) =>
     route.fulfill({ status: 201, json: { id: "local-test", sdp: "answer" } }),
@@ -103,6 +111,9 @@ test("supports camera opt-in, duplex captions, tools, mute and clean stop", asyn
 }) => {
   await mockLive(page);
   await page.goto("/");
+  await page
+    .getByRole("button", { name: "Live questions", exact: true })
+    .click();
   await expect(
     page.getByRole("button", { name: /Start conversation/ }),
   ).toBeEnabled();
@@ -189,6 +200,9 @@ test("surfaces denied microphone access without pretending to connect", async ({
     };
   });
   await page.goto("/");
+  await page
+    .getByRole("button", { name: "Live questions", exact: true })
+    .click();
   await page.getByRole("button", { name: /Start conversation/ }).click();
   await expect(page.getByRole("alert")).toContainText(
     "Microphone permission denied.",
@@ -197,4 +211,211 @@ test("surfaces denied microphone access without pretending to connect", async ({
   await expect(
     page.getByRole("button", { name: /Start conversation/ }),
   ).toBeEnabled();
+});
+
+test("landing routes only to registered pages without starting capture", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      throw new Error("Capture must not start during navigation");
+    };
+  });
+  await page.goto("/");
+  await expect(
+    page.getByRole("button", { name: "Live questions", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Shop the look", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Shop the look", exact: true })
+    .click();
+  await expect(page.locator(".shop-page")).toBeVisible();
+  await expect(page.locator("#camera-status")).toHaveText("Camera off");
+  await expect(page.locator("#camera-disclosure")).toBeVisible();
+  await page.goBack();
+  await expect(
+    page.getByRole("heading", { name: "Choose an experience" }),
+  ).toBeVisible();
+  await page.goForward();
+  await expect(page.locator(".shop-page")).toBeVisible();
+  await page.goto("/#/scenarios/live-questions");
+  await expect(page.locator(".questions-page")).toBeVisible();
+  await expect(page.locator("#scenario-content")).toBeHidden();
+  await page.goto("/#/scenarios/not-registered");
+  await expect(page.getByRole("alert")).toContainText("not available");
+  await expect(
+    page.getByRole("button", { name: "Live questions", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Start conversation/ }),
+  ).toBeHidden();
+});
+
+test("navigation confirms, stops capture and rejects stale session events", async ({
+  page,
+}) => {
+  await mockLive(page);
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Live questions", exact: true })
+    .click();
+  await page.getByRole("button", { name: /Start conversation/ }).click();
+  await expect(page.locator("#connection")).toContainText("Live session");
+  await page.getByRole("button", { name: "Share camera", exact: true }).click();
+  await expect(page.locator("#preview")).toBeVisible();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/scenarios\/live-questions$/);
+  await expect(page.locator(".questions-page")).toBeVisible();
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.getByRole("button", { name: /Back to experiences/ }).click();
+  await expect(page.locator(".questions-page")).toBeVisible();
+  await expect(page.locator("#preview")).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: /Back to experiences/ }).click();
+  await expect(
+    page.getByRole("button", { name: "Shop the look", exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(() => {
+      const streams: unknown = Reflect.get(window, "testCapturedMedia");
+      return (
+        Array.isArray(streams) &&
+        streams.every(
+          (stream: unknown) =>
+            stream instanceof MediaStream &&
+            stream.getTracks().every((track) => track.readyState === "ended"),
+        )
+      );
+    }),
+  ).toBe(true);
+  await page
+    .getByRole("button", { name: "Shop the look", exact: true })
+    .click();
+  await page.getByRole("button", { name: /Start conversation/ }).click();
+  await expect(page.locator("#connection")).toContainText("Live session");
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent("test-old-live-event", {
+        detail: {
+          type: "session.output_transcript.delta",
+          event_id: "stale",
+          delta: "Old scenario",
+          start_ms: 0,
+          end_ms: 1,
+        },
+      }),
+    ),
+  );
+  await expect(page.locator("#captions")).not.toContainText("Old scenario");
+  await expect(page.locator("#tool")).toContainText("No tools called yet");
+});
+
+test("waits for bounded session close before opening the landing", async ({
+  page,
+}) => {
+  await mockLive(page);
+  let releaseClose: (() => void) | undefined;
+  await page.route("**/api/sessions/local-test/close", async (route) => {
+    await new Promise<void>((resolve) => {
+      releaseClose = resolve;
+    });
+    await route.fulfill({ status: 202 });
+    await page.evaluate(() =>
+      window.dispatchEvent(
+        new CustomEvent("test-notice", {
+          detail: { type: "closed", confirmed: true, message: "Closed." },
+        }),
+      ),
+    );
+  });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Live questions", exact: true })
+    .click();
+  await page.getByRole("button", { name: /Start conversation/ }).click();
+  await expect(page.locator("#connection")).toContainText("Live session");
+  await page.getByRole("button", { name: "Share camera", exact: true }).click();
+  await expect(page.locator("#preview")).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: /Back to experiences/ }).click();
+  await expect.poll(() => !!releaseClose).toBe(true);
+  await expect(page.locator(".questions-page")).toBeVisible();
+  await expect(page.locator("#connection")).toContainText("Finishing");
+  await expect(page.locator("#preview")).toBeHidden();
+  await expect(page.locator("#camera-status")).toHaveText("Camera off");
+  releaseClose?.();
+  await expect(
+    page.getByRole("button", { name: "Live questions", exact: true }),
+  ).toBeVisible();
+});
+
+test("reports unconfirmed finalization when closing fails", async ({
+  page,
+}) => {
+  await mockLive(page);
+  await page.route("**/api/sessions/local-test/close", (route) =>
+    route.fulfill({ status: 500, json: { error: "Close failed" } }),
+  );
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Live questions", exact: true })
+    .click();
+  await page.getByRole("button", { name: /Start conversation/ }).click();
+  await expect(page.locator("#connection")).toContainText("Live session");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: /Back to experiences/ }).click();
+  await expect(page.locator("#navigation-status")).toContainText("unconfirmed");
+});
+
+test("late microphone permission is released after leaving", async ({
+  page,
+}) => {
+  await mockLive(page);
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Live questions", exact: true })
+    .click();
+  await page.evaluate(() => {
+    const capture = navigator.mediaDevices.getUserMedia.bind(
+      navigator.mediaDevices,
+    );
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      await new Promise<void>((resolve) =>
+        Reflect.set(window, "testReleasePermission", resolve),
+      );
+      return capture(constraints);
+    };
+  });
+  await page.getByRole("button", { name: /Start conversation/ }).click();
+  await expect(page.locator("#connection")).toContainText(
+    "Microphone permission",
+  );
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: /Back to experiences/ }).click();
+  await expect(
+    page.getByRole("button", { name: "Shop the look", exact: true }),
+  ).toBeVisible();
+  await page.evaluate(() => {
+    const release: unknown = Reflect.get(window, "testReleasePermission");
+    if (typeof release === "function") release();
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const streams: unknown = Reflect.get(window, "testCapturedMedia");
+        return (
+          Array.isArray(streams) &&
+          streams.length > 0 &&
+          streams.every(
+            (stream: unknown) =>
+              stream instanceof MediaStream &&
+              stream.getTracks().every((track) => track.readyState === "ended"),
+          )
+        );
+      }),
+    )
+    .toBe(true);
 });
