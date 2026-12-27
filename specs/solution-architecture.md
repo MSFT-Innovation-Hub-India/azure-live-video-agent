@@ -75,7 +75,7 @@ flowchart LR
     B -->|"HTTPS POST<br/>one JPEG and request ID"| S
     S -->|"JPEG for image embedding"| V["Azure Vision"]
     V -->|"Image vector"| S
-    S -->|"Vector and keyword search"| A["Azure AI Search"]
+    S -->|"Vector and keyword search"| A["Foundry IQ<br/>search index"]
 ```
 
 The capture event travels from the backend over the browser's existing

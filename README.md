@@ -140,7 +140,9 @@ image searches query `imageVector` using the shared frame and, when available,
 the target description. The two vector fields use different embedding spaces
 and their vectors must not be compared directly.
 
-Foundry IQ (Azure AI Search) offers an
+Microsoft now calls Azure AI Search [Foundry IQ](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/what-is-foundry-iq).
+This app queries the search index directly; it does not use a Foundry IQ
+knowledge base or agentic retrieval. Foundry IQ offers an
 [Azure Vision multimodal embeddings skill](https://learn.microsoft.com/en-us/azure/search/cognitive-search-skill-vision-vectorize)
 for indexing images and text (public preview). For direct API use, see
 [image retrieval using multimodal embeddings in Foundry Tools](https://learn.microsoft.com/en-us/azure/ai-services/computer-vision/how-to/image-retrieval?tabs=csharp).

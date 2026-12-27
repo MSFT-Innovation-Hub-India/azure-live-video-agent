@@ -277,6 +277,10 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
   input as product metadata excluding price. Vision and text-model vectors use
   different embedding spaces; query each field with its compatible model rather
   than comparing vectors across fields.
+- 2026-12-27: Microsoft describes Azure AI Search as now called
+  [Foundry IQ](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/what-is-foundry-iq).
+  This scenario uses direct search index queries, not a Foundry IQ knowledge base
+  or agentic retrieval; the naming update does not change its implementation.
 
 ### Shop the Look implementation
 
@@ -503,7 +507,7 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
 - A Windows path passed directly as a Playwright file regex matched no tests;
   rerunning with the scenario name matched and passed the intended suite. The
   known occupied HMR-port warning remained; no other process was stopped.
-  Actual spoken budget interpretation and the empty-range Azure Search filter
+  Actual spoken budget interpretation and the empty-range Foundry IQ search filter
   have not been verified live. The synthetic queries do not establish either.
 
 ### Shop shoe and sock search

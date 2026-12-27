@@ -50,7 +50,7 @@ flowchart LR
     end
     L["Azure GPT-Live<br/>and Responses deployment"]
     V["Compatible multimodal<br/>embedding service"]
-    A["Azure AI Search<br/>existing index"]
+    A["Foundry IQ<br/>existing search index"]
     I["Approved product<br/>image source"]
     B <-->|"WebRTC: audio, video input and events"| L
     S -->|"SSE: capture request and session notices"| B
@@ -81,7 +81,7 @@ sequenceDiagram
     participant Live as GPT-Live and Responses
     participant Server as Trusted session and shop tools
     participant Embed as Compatible embedding service
-    participant Search as Azure AI Search
+    participant Search as Foundry IQ search index
     UI-->>User: Disclose automatic frame transfer for visual search
     User->>UI: Start Shop the Look and optionally share camera
     UI->>Server: Open HTTPS event stream for the owned session
@@ -168,7 +168,7 @@ and how it handles superseded outputs, still requires live verification.
 | Visual similarity | Embed an automatically selected current frame and search `imageVector`. | A whole-frame vector does not isolate one item. |
 | Image plus instruction | Combine the frame vector with a target-description vector in the same Vision space and a keyword query. | Targeting and relevance remain probabilistic and require evaluation. |
 
-Azure AI Search [hybrid queries](https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview)
+Foundry IQ [hybrid queries](https://learn.microsoft.com/en-us/azure/search/hybrid-search-overview)
 combine a full-text query and vector query in one request and merge their
 rankings; the merged score must not be presented as a probability.
 The implemented text request sends the user's search terms with both a
@@ -277,7 +277,7 @@ counts are not stock or purchase availability and can change. The backend
 uses the unfiltered catalog facet snapshot shared with taxonomy discovery; it
 expires after 60 seconds and rejects incomplete or excessive facet lists.
 This is read-only discovery, not a product search, reservation or order. See
-[Azure AI Search facets](https://learn.microsoft.com/azure/search/search-faceted-navigation).
+[Foundry IQ search facets](https://learn.microsoft.com/azure/search/search-faceted-navigation).
 The scenario registers the endpoint through the trusted server registry. It
 requires the existing host, origin and browser-ownership checks and returns
 `no-store`; the ownership cookie is not user authentication. Refresh work is
