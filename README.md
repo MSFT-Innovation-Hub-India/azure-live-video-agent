@@ -128,6 +128,22 @@ enabling the proxy. The selected index includes INR demo prices; these are not
 verified current retailer prices. It supplies no verified stock or purchase
 links.
 
+For background on the index and its preparation, see the
+[image catalog indexing pipeline](https://github.com/MSFT-Innovation-Hub-India/image-catalog-index-pipeline).
+Its `textVector` is a 1,536-dimensional `text-embedding-3-small` embedding of
+product metadata (gender, category, article type, colour, season, year, usage
+and product name), excluding price. Its `imageVector` is a 1,024-dimensional
+Azure Vision multimodal embedding of the product image, not the image itself.
+The pipeline reported five products without image URLs or image vectors.
+Text searches query both vector fields using their respective embedding models;
+image searches query `imageVector` using the shared frame and, when available,
+the target description. The two vector fields use different embedding spaces
+and their vectors must not be compared directly.
+
+![Search index fields, including 1,024-dimensional imageVector and 1,536-dimensional textVector](docs/images/shop-search-index.png)
+
+*Search index schema snapshot; document counts and storage may change.*
+
 For localhost, leave `BIND_HOST`, `ALLOWED_HOSTS` and `ALLOWED_ORIGINS` unset:
 the app supplies loopback-only defaults for the selected port. Do not copy
 hosted-container settings into your local setup. Existing terminal environment

@@ -273,6 +273,10 @@ The point-in-time Copilot Fusion development model, token and tool-call record f
 - The pipeline's Vision error path can include input and provider responses in
   exceptions. A live adapter must not copy that behavior, because queries and
   image locators may contain private information.
+- 2026-12-27: The supplied pipeline description identifies the text embedding
+  input as product metadata excluding price. Vision and text-model vectors use
+  different embedding spaces; query each field with its compatible model rather
+  than comparing vectors across fields.
 
 ### Shop the Look implementation
 
